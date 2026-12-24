@@ -3,6 +3,6 @@
   "private": true,
   "description": "pages.yml's deploy job: wrangler alone, from this lockfile (npm ci --ignore-scripts)",
   "dependencies": {
-    "wrangler": "4.173.0"
+    "wrangler": "4.175.0"
   }
 }
