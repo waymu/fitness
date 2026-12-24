@@ -82,7 +82,7 @@
     "fflate": "0.8.4",
     "gltfpack": "^1.3.0",
     "knip": "^6.57.0",
-    "maplibre-gl": "^6.21.0",
+    "maplibre-gl": "^6.23.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.1",
     "three": "^0.170.0",
