@@ -131,12 +131,15 @@ def spawn(command):
 
 # The probe's launch variants (`--probe cdp+gl`): `gl` WebGL on SwiftShader (a GPU-less runner has none: "WebGL1
 # blocklisted"), `sandbox` without --no-sandbox, `en` an English locale, `warp` through Cloudflare WARP's local proxy
-# (its-probe.yml `warp`).
+# (its-probe.yml `warp`), `wm` a window manager in the X display first (fluxbox: xvfb alone has none, so no window is
+# ever active), `focus` CDP's focus emulation on the page.
 VARIANTS = {
     'gl': ('--enable-unsafe-swiftshader', '--use-angle=swiftshader'),
     'sandbox': (),
     'en': (),
     'warp': ('--proxy-server=socks5://127.0.0.1:40000',),
+    'wm': (),
+    'focus': (),
 }
 
 
@@ -1004,6 +1007,7 @@ _ENV_JS = """
     const d = gl && gl.getExtension('WEBGL_debug_renderer_info');
     return JSON.stringify({webgl: gl ? (d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'yes') : null,
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, webdriver: navigator.webdriver,
+        focus: document.hasFocus(), visible: document.visibilityState,
         screen: [screen.width, screen.height], inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight],
         cores: navigator.hardwareConcurrency, ua: navigator.userAgent});
 """
@@ -1024,10 +1028,14 @@ async def _probe_trial(n, spec):
     t0 = time.monotonic()
     async with launch(variants) as browser:
         tab = await browser.start()
+        if 'focus' in variants:
+            for method, params in (('Page.bringToFront', {}), ('Emulation.setFocusEmulationEnabled', {'enabled': True})):
+                await tab._connection_handler.execute_command({'method': method, 'params': params})
         await _to_captcha(tab)
         env = json.loads(value(await tab.execute_script(_ENV_JS)) or '{}')
         log(f'Probe {n} ({how}) environment: {env}')
-        logs.public('probe_env', trial=n, how=how, webgl=int(bool(env.get('webgl'))), webdriver=int(bool(env.get('webdriver'))))
+        logs.public('probe_env', trial=n, how=how, webgl=int(bool(env.get('webgl'))), webdriver=int(bool(env.get('webdriver'))),
+                    focus=int(bool(env.get('focus'))))
         widget = Widget(tab, browser)
         legacy = kind == 'legacy' and await _legacy_click(tab)
         if legacy:
@@ -1063,6 +1071,10 @@ def probe(plan):
         tz = os.environ.get('TZ')
         if 'utc' in spec.split('+'):
             os.environ['TZ'] = 'UTC'            # Chrome's own clock zone (it reads TZ at start)
+        wm = None
+        if 'wm' in spec.split('+') and shutil.which('fluxbox'):
+            wm = subprocess.Popen(['fluxbox'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(2)
         try:
             asyncio.run(asyncio.wait_for(_probe_trial(n, spec), PROBE_TRIAL_SEC + 60))
         except Exception as e:
@@ -1074,6 +1086,8 @@ def probe(plan):
                 os.environ.pop('TZ', None)
             else:
                 os.environ['TZ'] = tz
+            if wm:
+                wm.terminate()
         with hold():
             _kill_stray_chrome()
 
