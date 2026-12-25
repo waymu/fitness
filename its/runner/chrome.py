@@ -1092,8 +1092,65 @@ def probe(plan):
             _kill_stray_chrome()
 
 
+def _handover_key():
+    """A key only this run's jobs can derive (the `its` environment's runner token): the probe's session handover."""
+    import hashlib
+    return hashlib.sha256(f"its-probe-relay|{os.environ['GITHUB_RUN_ID']}|{os.environ['ITS_RUNNER_TOKEN']}".encode()).digest()
+
+
+def _seal(key, nonce, data):
+    import hashlib
+    import hmac
+    stream = b''.join(hashlib.sha256(key + nonce + i.to_bytes(4, 'big')).digest() for i in range(len(data) // 32 + 1))
+    return bytes(a ^ b for a, b in zip(data, stream)), hmac.new(key, nonce + data, 'sha256').digest()
+
+
+def probe_session():
+    """its-probe.yml `relay`, on the solving runner: one real solve (get_calendar_url), its calendar URL sealed to this
+    run's key and written to $GITHUB_OUTPUT `session` for the other runner's `probe_reuse`. Public: codes only."""
+    import logs
+    from config import STATE_DIR
+    logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
+    url = asyncio.run(get_calendar_url())
+    logs.public('probe_session', ok=int(bool(url)), secs=last_solve['secs'], cls=last_solve['cls'], clicks=last_solve['clicks'])
+    if url:
+        nonce = os.urandom(16)
+        body, tag = _seal(_handover_key(), nonce, url.encode())
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+            f.write(f'session={(nonce + tag + body).hex()}\n')
+
+
+def probe_reuse(sealed):
+    """its-probe.yml `relay`, on another runner (another address): the handed-over session through the runner's own
+    URL check and a scanner's first calendar read, next month. Public: the codes."""
+    import hmac
+    from datetime import date, timedelta
+    import logs
+    import main
+    from config import STATE_DIR
+    logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
+    blob = bytes.fromhex(sealed)
+    nonce, tag, body = blob[:16], blob[16:48], blob[48:]
+    key = _handover_key()
+    url, check = _seal(key, nonce, body)[0], None
+    if not hmac.compare_digest(tag, _seal(key, nonce, url)[1]):
+        logs.public('probe_reuse', outcome='bad_seal')
+        return
+    with open(CALENDAR_URL_CACHE, 'w') as f:
+        f.write(url.decode() + '\n')
+    _, check = main.check_cached_url()
+    first = (date.today().replace(day=1) + timedelta(days=40)).replace(day=1).isoformat()
+    with bh.session_jar('reuse') as (jar, c):
+        opened, _auth, _s = bh._open_calendar_session(c, jar, url.decode(), first, '[reuse]', 'reuse', check_availability=False)
+    logs.public('probe_reuse', ok=int(bool(check)), outcome=opened)
+
+
 if __name__ == '__main__':
-    if '--probe' in sys.argv:
+    if '--probe-session' in sys.argv:
+        probe_session()
+    elif '--probe-reuse' in sys.argv:
+        probe_reuse(os.environ.get('SESSION', ''))
+    elif '--probe' in sys.argv:
         probe(probe_specs(sys.argv[sys.argv.index('--probe') + 1:])
               or ['watch', 'legacy', 'cdp', 'x11', 'x11', 'cdp', 'legacy', 'watch'])
     else:

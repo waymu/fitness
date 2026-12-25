@@ -5,9 +5,9 @@
 # session's s=) are age-encrypted to ITS_LOG_RECIPIENT like the runner's (`npm run its:logs -- <run>` fetches either;
 # no age on Windows: nothing uploaded). `os` runs it on another runner; `warp` sends the `+warp` trials' Chrome through
 # Cloudflare WARP (proxy mode, Linux): another egress than the runner's; `chrome: latest` installs Google's current
-# stable over the image's.
+# stable over the image's; `relay` hands a real solve's session to a Linux job (another address) that reads with it.
 #
-# No Worker, no lease, no hold, no secret: two pages a trial (/ and /calendar_apply), from this job's own address, so it
+# No Worker, no lease, no hold, no secret but `relay`'s key material (the runner token, never sent): two pages a trial (/ and /calendar_apply), from this job's own address, so it
 # may run beside the runner (SITE.md §2's ban counts one address's requests). By hand only:
 #   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp] [-f os=macos-latest] [-f warp=true] [-f chrome=latest]
 name: ITS probe
@@ -33,6 +33,10 @@ on:
         type: choice
         options: [image, latest]
         default: image
+      relay:
+        description: 'After the trials, solve for real and test the session from a Linux runner (another address)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +57,8 @@ jobs:
     env:
       TZ: Asia/Tokyo
       PYTHONUTF8: '1'   # Windows' console and files default to cp1252: the log's Japanese would raise
+    outputs:
+      session: ${{ steps.session.outputs.session }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -118,6 +124,22 @@ jobs:
             python chrome.py --probe "$TRIALS"
           fi
 
+      # `relay`: one real solve, its calendar URL sealed to a key only this run's jobs derive (the runner token's) as the
+      # job's output, for the reuse job below; the public line says only whether it solved.
+      - name: Hand a session over
+        id: session
+        if: inputs.relay
+        working-directory: its/runner
+        timeout-minutes: 5
+        env:
+          ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args='-screen 0 1280x1600x24' python chrome.py --probe-session
+          else
+            python chrome.py --probe-session
+          fi
+
       # As the runner's: encryption failure (or no recipient, no age) uploads nothing; tar's warnings name files: silenced.
       - name: Encrypt the private log
         if: always()
@@ -127,14 +149,14 @@ jobs:
           out="$RUNNER_TEMP/its-private.tar.gz.age"
           rm -f "$out"
           if [ -z "$RECIPIENT" ] || [ ! -d "$ITS_STATE_DIR" ] || ! command -v age >/dev/null; then
-            echo "::warning::no private log uploaded (no ITS_LOG_RECIPIENT, state dir or age)"; rm -rf "$ITS_STATE_DIR"; exit 0
+            echo "::warning::no private log uploaded (no ITS_LOG_RECIPIENT, state dir or age)"; rm -rf "$ITS_STATE_DIR" || true; exit 0
           fi
           if tar -C "$ITS_STATE_DIR" -czf - . 2>/dev/null | age -R <(printf '%s\n' "$RECIPIENT") -o "$out"; then
             echo "encrypted: $(wc -c < "$out") bytes"
           else
             rm -f "$out"; echo "::warning::encryption failed: nothing uploaded"
           fi
-          rm -rf "$ITS_STATE_DIR"
+          rm -rf "$ITS_STATE_DIR" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -144,3 +166,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           compression-level: 0
+
+  # `relay`: the session the probe's runner minted, through the runner's own URL check and a scanner's first calendar
+  # read, from this Linux runner's address (whether a session lives on another address than the one that solved).
+  reuse:
+    needs: probe
+    if: inputs.relay && needs.probe.outputs.session != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: its
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: its/runner
+      - name: Reuse the session
+        working-directory: its/runner
+        env:
+          SESSION: ${{ needs.probe.outputs.session }}
+          ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
+        run: ITS_STATE_DIR="$RUNNER_TEMP/its-state" python3 chrome.py --probe-reuse
