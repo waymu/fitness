@@ -109,8 +109,9 @@ test('a balloon flies over the island in world space (its height steady, its sha
   const r = (await balloon())!;
   expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44);
   await tapFigure(page, 'balloon', '', 0.25);
-  // gone at once, the 3D models and the tap area alike: only the falling present remains (its own model on its arc)
-  await expect.poll(() => W3b(page), { timeout: 300 }).toBeNull();
+  // gone, the 3D models and the tap area alike: only the falling present remains (its own model on its arc). (At once,
+  // its next frame: balloon3d.test.ts, by the frames; a 300 ms poll here timed the macOS VM's round trips, the hunt 12-19/24)
+  await expect.poll(() => W3b(page)).toBeNull();
   await expect.poll(balloon).toBeNull();
   expect(await cues(page)).toContain('scene-balloon');
   await expect.poll(() => page.evaluate(() => (window as unknown as W3b).__world3d!.where('drop-1')?.model ?? null)).toBe('finds/present');

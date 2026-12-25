@@ -13,7 +13,8 @@
 //   request or socket to one fails the test loudly at its end, naming it (`test.use({ network: 'any' })`: the real
 //   relay's harness only, RELAY_E2E=1). Every map tile host (OpenFreeMap, USGS, GSI) is answered on every context
 //   (e2e/mapTiles.ts), so a drawn map is local whichever spec makes it;
-// - storage: each test's own context (Playwright's), service workers blocked; two phones in one context share it.
+// - storage: each test's own context (Playwright's), service workers blocked; two phones in one context share it. A
+//   phone's own (browser.newContext / newPage) closes with its test, never running on behind the next ones.
 // - test mode: allowed (`localStorage['e2e.testMode'] = '1'`, src/lib/ui-state/testMode.ts), so `?demo` gives the
 //   made-up data and the hooks in this production build, as nowhere else but the dev server; `test.use({ testMode:
 //   false })` is a real visitor's phone (boot.spec);
@@ -204,10 +205,16 @@ export const test = base.extend<Options & { hermetic: void }>({
       await watch(context);
       // a second phone's context (browser.newContext / newPage) is watched too, and set as playwright.config.ts's `use`
       // sets the first (a context of its own inherits none of it): Tokyo's Japanese, the network build (no service
-      // worker) unless it says otherwise, and the tier's logic mode (E2E_RENDER=none)
+      // worker) unless it says otherwise, and the tier's logic mode (E2E_RENDER=none). It closes with its test, as the
+      // `context` fixture's does: Playwright closes only that one, and a phone a test left open ran on behind every
+      // later test of the worker till a failure restarted it, its island's frames and the trace's screencast of it
+      // (the flake hunt: camp.spec timed out 2 of 2 every night behind calendar.spec's 4 phones, run 51419406669; 4 of
+      // them took 4.9 s of WebKit's CPU in 10 s with nothing else running, here, traced as the hunt traces)
       const newContext = browser.newContext;
+      const opened: BrowserContext[] = [];
       browser.newContext = async function (this: typeof browser, options: Parameters<typeof newContext>[0] = {}) {
         const c = await newContext.call(this, { locale: 'ja-JP', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block', ...options });
+        opened.push(c);
         if (process.env.E2E_RENDER === 'none') await c.addInitScript(() => localStorage.setItem('e2e.render', 'none'));
         await watch(c);
         return c;
@@ -216,6 +223,8 @@ export const test = base.extend<Options & { hermetic: void }>({
         await use();
       } finally {
         browser.newContext = newContext;
+        // (one the test closed itself returns at once; a crashed browser's can't close: the test's own error stands)
+        await Promise.all(opened.map((c) => c.close({ reason: 'Test ended.' }).catch(() => {})));
       }
       if (seen.length) throw new Error(`The test reached the network outside the local preview (docs/ops/testing.md "Hermetic"):\n${[...new Set(seen)].slice(0, 10).join('\n')}`);
     },

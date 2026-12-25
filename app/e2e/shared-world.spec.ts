@@ -241,11 +241,17 @@ test('two players: a bug netted on one tab is gone on the other, where their pla
   await a.waitForTimeout(900);
   const r = mid((await critter(a, 'ladybug'))!.box);
   await a.mouse.click(r.x, r.y);
-  await expect(a.locator('[data-fx="catch"]')).toContainText('テントウムシ', { timeout: 4000 });
-  // B: gone, and A's (B's partner's) plate in the stack: 「〇〇が テントウムシを つかまえた！」
+  // B: A's (B's partner's) plate in the stack, 「〇〇が テントウムシを つかまえた！」, watched from the tap as A's is: a plate
+  // is up ~3 s (Plate.svelte), and checked after A's on the loaded macOS VM it had come and gone (the hunt, 12-19, 12-24)
+  await Promise.all([
+    expect(a.locator('[data-fx="catch"]')).toContainText('テントウムシ', { timeout: 4000 }),
+    (async () => {
+      await expect(b.locator('[data-fx="catch"]').first()).toContainText('テントウムシを つかまえた！', { timeout: 5000 });
+      await plateOnly(b, 'critters/ladybug');
+    })()
+  ]);
+  // and gone on B
   await expect.poll(() => isOut(b, 'ladybug'), { timeout: 5000 }).toBe(false);
-  await expect(b.locator('[data-fx="catch"]').first()).toContainText('テントウムシを つかまえた！', { timeout: 5000 });
-  await plateOnly(b, 'critters/ladybug');
   // the shared day has it as A's
   const day = JSON.parse((await b.evaluate(() => localStorage.getItem('island-demo.world.B')))!) as { events: { kind: string; id?: string; who: string }[] };
   expect(day.events).toContainEqual(expect.objectContaining({ kind: 'catch', id: 'hook:ladybug', who: 'A' }));
@@ -265,11 +271,14 @@ test('two players: a shell picked up on one tab is gone on the other, and from a
   await a.waitForTimeout(1500);
   const [sx, sy] = (await findsOut(a, 'shell'))[0].foot;
   await a.mouse.click(sx, sy);
-  await expect(a.locator('[data-fx="catch"]')).toContainText('を ひろった！', { timeout: 4000 });
+  // the partner's villager went for it: their line on B (in view at まえ), watched from the tap as A's is (a plate is up
+  // ~3 s: Plate.svelte; after A's checks on the loaded macOS VM it had come and gone, the hunt 12-20, 12-22)
+  await Promise.all([
+    expect(a.locator('[data-fx="catch"]')).toContainText('を ひろった！', { timeout: 4000 }),
+    expect(b.locator('[data-fx="catch"]').first()).toContainText('を ひろった！', { timeout: 5000 })
+  ]);
   await expect.poll(shells(a)).toBe(2);
   await expect.poll(shells(b), { timeout: 4000 }).toBe(2);
-  // the partner's villager went for it: their line on B (in view at まえ)
-  await expect(b.locator('[data-fx="catch"]').first()).toContainText('を ひろった！', { timeout: 5000 });
   // A waters a flower (world.ts FLOWERS): it glitters on B's tab too, the same flower
   // (one of the front lawn's: in view at まえ)
   const fl = (await geo(a)).FLOWERS.filter((f) => f.z < 600).sort((p, q) => p.z - q.z)[0].id;

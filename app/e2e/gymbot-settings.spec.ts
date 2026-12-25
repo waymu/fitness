@@ -553,10 +553,19 @@ test('今すぐ確認 after a LINE 🔎: the cooldown counted from the Worker’
   const { gym, sheet } = await phone(page, context);
   gym.next({ status: 429, body: { ok: false, error: 'cooldown', hint: '⏱️ 45秒ほど待ってから、もう一度お試しください。' }, headers: { 'Retry-After': '45' } });
   await menuRows(page, sheet);
+  const sent = await page.evaluate(() => Date.now());
   await page.locator('dialog[open] [data-action="check"]').click();
   await expect(sheet.locator('[data-gym-result]')).toHaveText(/⏱️ 45秒ほど待ってから、もう一度お試しください。/);
   await menuRows(page, sheet);
-  await expect(page.locator('dialog[open] [data-action="check"]')).toHaveText(/^今すぐ確認（あと4[3-5]秒）$/);
+  // the Worker's 45 s counted down from its 429 (it came after `sent`), never the page's own 60: the label read with the
+  // page's clock at once, its seconds between the two (a fixed 43-45 left held only if this read came within ~2 s of
+  // the 429, and on the loaded macOS VM it came later: the flake hunt, 12-23)
+  const check = page.locator('dialog[open] [data-action="check"]');
+  await expect(check).toHaveText(/^今すぐ確認（あと\d+秒）$/);
+  const left = await check.evaluate((el) => ({ text: el.textContent?.trim() ?? '', now: Date.now() }));
+  const s = Number(/^今すぐ確認（あと(\d+)秒）$/.exec(left.text)?.[1]);
+  expect(s, left.text).toBeLessThanOrEqual(45);
+  expect(s, left.text).toBeGreaterThanOrEqual(Math.ceil((sent + 45_000 - left.now) / 1000));
 });
 
 test('今すぐ確認 over a settings read begun before it: the older read, arriving last, doesn’t take back its slot or cooldown (read again instead)', async ({ page, context }) => {

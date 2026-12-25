@@ -74,17 +74,25 @@ test('a push of one ball into the other: a perfect snowboy where the larger stoo
   await open(page);
   await expect.poll(() => boys(page)).toEqual([]);
   const { at } = await stack(page, 100, 85);
-  await expect.poll(() => boys(page).then((b) => b.length), { message: 'the snowboy built' }).toBe(1);
-  const [boy] = await boys(page);
-  expect(boy).toMatchObject({ d: DAY, at, b: 100, stage: 0, perfect: true });
-  expect(boy.h).toBeGreaterThanOrEqual(85);
-  expect(await balls(page)).toEqual([]);
-  // on the record, one a day; his line and the snowflake
-  await expect.poll(() => sent(page, 'snowboy')).toEqual([{ id: `sb-${DAY}`, d: DAY, at, b: 100, h: boy.h, perfect: true }]);
-  await expect(balloon(page)).toBeVisible();
-  // and NH's Frozen series' first piece (tent/frozen.ts), named in his line
-  expect((await boys(page))[0].said).toEqual({ line: 'world.snowboy.piece', talks: 0, flakes: 1, piece: 'f3499' });
-  await expect(balloon(page)).toContainText('こおりのアーチ');
+  // his line, watched from the push on, beside the checks: a talk balloon turns its page in 6 s and closes after a read
+  // (Talk.svelte), and after the checks on the loaded macOS VM it had moved on (the flake hunt, 12-19, 12-21)
+  await Promise.all([
+    (async () => {
+      await expect(balloon(page)).toBeVisible();
+      // and NH's Frozen series' first piece (tent/frozen.ts), named in his line
+      await expect(balloon(page)).toContainText('こおりのアーチ');
+    })(),
+    (async () => {
+      await expect.poll(() => boys(page).then((b) => b.length), { message: 'the snowboy built' }).toBe(1);
+      const [boy] = await boys(page);
+      expect(boy).toMatchObject({ d: DAY, at, b: 100, stage: 0, perfect: true });
+      expect(boy.h).toBeGreaterThanOrEqual(85);
+      expect(await balls(page)).toEqual([]);
+      // on the record, one a day; his line and the snowflake
+      await expect.poll(() => sent(page, 'snowboy')).toEqual([{ id: `sb-${DAY}`, d: DAY, at, b: 100, h: boy.h, perfect: true }]);
+      expect((await boys(page))[0].said).toEqual({ line: 'world.snowboy.piece', talks: 0, flakes: 1, piece: 'f3499' });
+    })()
+  ]);
   await shot(page, 'snowboy-built');
   // in my pocket: the shop's うる (NH's 2,500 Bells ÷ 20)
   await page.goto(`shop?demo&date=${DAY}T12:00`);
