@@ -1,0 +1,240 @@
+{
+ "v": 1,
+ "at": 1798171518093,
+ "verdict": "healthy",
+ "reasons": [],
+ "run": {
+  "id": 51719864713,
+  "url": "https://github.com/waymu/fitness/actions/runs/51719864713",
+  "event": "workflow_dispatch",
+  "round": 1,
+  "result": "published",
+  "startedAt": 1798170616000,
+  "endedAt": 1798170961456,
+  "shardsDone": 20,
+  "shardsTotal": 20
+ },
+ "next": 1798566060000,
+ "dataset": {
+  "tag": "kalori-2026-12-25",
+  "date": "2026-12-25",
+  "url": "https://github.com/waymu/fitness/releases/tag/kalori-2026-12-25",
+  "items": 66184,
+  "shops": 476,
+  "ended": 6989,
+  "dropped": {
+   "no_values": 0,
+   "long_name": 1,
+   "range": 11,
+   "implausible": 13,
+   "off_product": 59,
+   "duplicate": 0,
+   "near_duplicate": 921,
+   "takeout_twin": 136,
+   "retired": 0,
+   "name_density": 10,
+   "over_pack": 19
+  }
+ },
+ "diff": {
+  "added": 2187,
+  "gone": 1270,
+  "renamed": 0,
+  "valuesChanged": 45,
+  "estChanged": 43,
+  "endedChanged": 1362,
+  "itemsDelta": 1983,
+  "shares": {
+   "added": 0.03719,
+   "gone": 0.0216,
+   "valuesChanged": 0.00077,
+   "estChanged": 0.00073
+  },
+  "limits": {
+   "added": 0.025,
+   "gone": 0.015,
+   "valuesChanged": 0.01,
+   "estChanged": 0.005
+  },
+  "tripped": [
+   {
+    "code": "band_added",
+    "key": "added",
+    "share": 0.03719,
+    "limit": 0.025
+   },
+   {
+    "code": "band_gone",
+    "key": "gone",
+    "share": 0.0216,
+    "limit": 0.015
+   },
+   {
+    "code": "band_ended",
+    "key": "ended",
+    "share": 0.02316,
+    "limit": 0.01
+   },
+   {
+    "code": "band_items",
+    "key": "items",
+    "share": 0.03372,
+    "limit": 0.02
+   }
+  ]
+ },
+ "coverage": {
+  "complete": true,
+  "fetched": 59637,
+  "discovered": 60223,
+  "shopsTracked": 476,
+  "noNutrition": 0,
+  "failed": 0
+ },
+ "merge": {
+  "sha": "e5fd72c66e1157a20052d5d67381c1b671819f08",
+  "deploy": "ok",
+  "pr": null
+ },
+ "alert": {
+  "text": "merged past the bands (added, gone, ended, items): the run's summary has the gates",
+  "since": 1798170961456,
+  "runUrl": "https://github.com/waymu/fitness/actions/runs/51719864713",
+  "prUrl": null,
+  "issueUrl": null
+ },
+ "history": [
+  {
+   "t": 1796280802880,
+   "result": "merged",
+   "tag": "kalori-2026-12-03",
+   "added": 3522,
+   "gone": 1380,
+   "valuesChanged": 7,
+   "endedChanged": 1444,
+   "ms": 1376880,
+   "runUrl": "https://github.com/huangwaylon/fitness/actions/runs/47050543726"
+  },
+  {
+   "t": 1796757435751,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 1924751,
+   "runUrl": "https://github.com/huangwaylon/fitness/actions/runs/48133947247"
+  },
+  {
+   "t": 1796785692864,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 880864,
+   "runUrl": "https://github.com/huangwaylon/fitness/actions/runs/48216652389"
+  },
+  {
+   "t": 1796862560549,
+   "result": "merged",
+   "tag": "kalori-2026-12-10",
+   "added": 2303,
+   "gone": 2104,
+   "valuesChanged": 269,
+   "endedChanged": 2621,
+   "ms": 369549,
+   "runUrl": "https://github.com/huangwaylon/fitness/actions/runs/48439254870"
+  },
+  {
+   "t": 1797371185991,
+   "result": "merged",
+   "tag": "kalori-2026-12-15",
+   "added": 846,
+   "gone": 1047,
+   "valuesChanged": 100,
+   "endedChanged": 1350,
+   "ms": 10875991,
+   "runUrl": "https://github.com/huangwaylon/fitness/actions/runs/49618728083"
+  },
+  {
+   "t": 1797965164298,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 54298,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51139883520"
+  },
+  {
+   "t": 1797978304924,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 28924,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51185813696"
+  },
+  {
+   "t": 1798051579143,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 69143,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51410332908"
+  },
+  {
+   "t": 1798137954566,
+   "result": "failed",
+   "tag": null,
+   "added": 0,
+   "gone": 0,
+   "valuesChanged": 0,
+   "endedChanged": 0,
+   "ms": 44566,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51646476964"
+  },
+  {
+   "t": 1798169828074,
+   "result": "failed",
+   "tag": null,
+   "added": 2187,
+   "gone": 1270,
+   "valuesChanged": 45,
+   "endedChanged": 1362,
+   "ms": 2241074,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51713455016"
+  },
+  {
+   "t": 1798170179262,
+   "result": "failed",
+   "tag": null,
+   "added": 2187,
+   "gone": 1270,
+   "valuesChanged": 45,
+   "endedChanged": 1362,
+   "ms": 51262,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51713455016"
+  },
+  {
+   "t": 1798170961456,
+   "result": "merged",
+   "tag": "kalori-2026-12-25",
+   "added": 2187,
+   "gone": 1270,
+   "valuesChanged": 45,
+   "endedChanged": 1362,
+   "ms": 345456,
+   "runUrl": "https://github.com/waymu/fitness/actions/runs/51719864713"
+  }
+ ]
+}
