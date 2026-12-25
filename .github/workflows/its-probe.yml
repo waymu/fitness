@@ -4,11 +4,12 @@
 # its outcome, codes and numbers only; the private log and the evidence (screenshots, the page's HTML: it carries a
 # session's s=) are age-encrypted to ITS_LOG_RECIPIENT like the runner's (`npm run its:logs -- <run>` fetches either;
 # no age on Windows: nothing uploaded). `os` runs it on another runner; `warp` sends the `+warp` trials' Chrome through
-# Cloudflare WARP (proxy mode, Linux): another egress than the runner's.
+# Cloudflare WARP (proxy mode, Linux): another egress than the runner's; `chrome: latest` installs Google's current
+# stable over the image's.
 #
 # No Worker, no lease, no hold, no secret: two pages a trial (/ and /calendar_apply), from this job's own address, so it
 # may run beside the runner (SITE.md §2's ban counts one address's requests). By hand only:
-#   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp] [-f os=macos-latest] [-f warp=true]
+#   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp] [-f os=macos-latest] [-f warp=true] [-f chrome=latest]
 name: ITS probe
 
 on:
@@ -27,12 +28,17 @@ on:
         description: 'Connect Cloudflare WARP in proxy mode for the +warp trials (Linux)'
         type: boolean
         default: false
+      chrome:
+        description: "Chrome: the image's, or Google's current stable (Linux)"
+        type: choice
+        options: [image, latest]
+        default: image
 
 permissions:
   contents: read
 
 concurrency:
-  group: its-probe-${{ inputs.os }}-${{ inputs.warp }}
+  group: its-probe-${{ inputs.os }}-${{ inputs.warp }}-${{ inputs.chrome }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +52,7 @@ jobs:
         shell: bash
     env:
       TZ: Asia/Tokyo
+      PYTHONUTF8: '1'   # Windows' console and files default to cp1252: the log's Japanese would raise
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -69,6 +76,20 @@ jobs:
             python -m pip install --quiet --disable-pip-version-check --only-binary=:all: pydoll-python==2.22.0
             if [ "$RUNNER_OS" = macOS ]; then brew install --quiet age || true; fi
           fi
+
+      - name: Google's current Chrome
+        if: inputs.chrome == 'latest' && runner.os == 'Linux'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
+
+      - name: Chrome's version
+        run: |
+          case "$RUNNER_OS" in
+            Linux) google-chrome --version ;;
+            macOS) "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version ;;
+            Windows) powershell -NoProfile -Command "(Get-Item 'C:/Program Files/Google/Chrome/Application/chrome.exe').VersionInfo.ProductVersion" ;;
+          esac
 
       - name: Connect WARP (proxy mode, 127.0.0.1:40000)
         if: inputs.warp && runner.os == 'Linux'
