@@ -112,11 +112,22 @@ would save ~20 s and a browser launch per booking).
 
 Measured on Actions (pydoll, real Google Chrome):
 
-- **The checkbox is centred**: the widget is a centred 300 px box inside `.cf-turnstile`, so click
-  **`x + w/2 − 150 + 22`**, vertically centred; `chrome.py` tries that first, `x + 28` second, and records `spot`.
+- **The widget**: `.cf-turnstile` holds a closed shadow root with Cloudflare's iframe, an out-of-process frame (its own
+  CDP target), 300 × 65 px, centred in the 960 px container. Inside, the body's closed shadow root holds one block per
+  state under an `aria-live` container, one drawn at a time: the checkbox (`input[type=checkbox]`, its square 9–33 px
+  in), 検証中, 成功しました, 検証に失敗しました, 確認期限が切れました, an error (`#challenge-error-text`). Ids and classes are
+  random per build, so `chrome.Widget` tells the blocks apart by the checkbox and their words, read through CDP's DOM
+  (pierce) and box models: no script runs in Cloudflare's frame. `runner/turnstile-widget.json` is that markup.
+- **Click the checkbox only once it is drawn, where its frame draws it**: the click lands at the square in the frame's
+  box from the page's DOM, ~1 s after it appears; a drawn 失敗 / 期限切れ reloads at once. Each page load's outcome is a
+  code (runner/README.md "Outcome codes"); `gh workflow run its-probe.yml --ref main` runs trials (`watch`, `legacy`,
+  `cdp`, `x11`) and logs each one's states.
 - **Headed Chrome under xvfb passes on ubuntu runners** (with `fonts-noto-cjk`, `--no-sandbox --lang=ja-JP`): 5/5,
-  ~19–90 s. curl with the minted `s=` then reads the calendar.
-- A `HeadlessChrome` UA, Cloudflare Browser Rendering and Playwright's Chromium are detected. `s=` lifetime: unmeasured.
-- The checkbox is in a cross-origin iframe: only CDP mouse events reach it. An escalated interactive challenge never
-  yields a token. The solve's budget (`TURNSTILE_ATTEMPTS` × `TURNSTILE_TOKEN_SEC` + pauses) must fit inside
+  ~19–90 s. curl with the minted `s=` then reads the calendar. **`s=` lives ~60 min** (minted 03:12 JST 12-19, refused
+  04:12).
+- A `HeadlessChrome` UA, Cloudflare Browser Rendering and Playwright's Chromium are detected.
+- The checkbox is in a cross-origin iframe: only pointer events reach it, CDP's or the X server's (xdotool under xvfb).
+  CDP acknowledges a pointer move only at the page's next frame, which an idle page never draws (Chrome's 5 s): a move
+  waits `MOVE_ACK_SEC` at most; the press and the release are acknowledged at once. An escalated interactive challenge never yields a token. The solve's budget
+  (`TURNSTILE_ATTEMPTS` × (`TURNSTILE_TOKEN_SEC` + `TURNSTILE_RELOAD_PAUSE`) + `SOLVE_PAUSES`) must fit inside
   `CAPTCHA_TIMEOUT` (config.py checks at import).

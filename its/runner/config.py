@@ -104,13 +104,20 @@ SCAN_JITTER = 1
 # so an untimed Chrome hang stops all booking behind a healthy-looking process.
 CAPTCHA_TIMEOUT = 180
 
-# The Turnstile solve (chrome.py): attempts, each waiting up to TURNSTILE_TOKEN_SEC for the token (polled every
-# TURNSTILE_POLL_SEC) then reloading; SOLVE_PAUSES are the fixed waits on the homepage, the captcha page and after 次へ.
-# All of it must fit inside CAPTCHA_TIMEOUT (checked below), or the timeout cuts the last attempt short every time.
+# The Turnstile solve (chrome.py): attempts (page loads), each watching the widget up to TURNSTILE_TOKEN_SEC (read
+# every TURNSTILE_POLL_SEC) then reloading; SOLVE_PAUSES are the fixed waits on the homepage, the captcha page and
+# after 次へ. All of it must fit inside CAPTCHA_TIMEOUT (checked below), or the timeout cuts the last attempt short.
+# The checkbox is clicked once it has been drawn TURNSTILE_SETTLE_SEC (a random span: a person sees it first), again
+# TURNSTILE_RECLICK_SEC after a click that left it drawn, at most TURNSTILE_CLICKS times a page load; a drawn
+# 成功 with no token read for TURNSTILE_SUCCESS_GRACE_SEC ends the load (`no_token`).
 TURNSTILE_ATTEMPTS = 3
 TURNSTILE_TOKEN_SEC = 30
-TURNSTILE_POLL_SEC = 2
+TURNSTILE_POLL_SEC = 0.5
 TURNSTILE_RELOAD_PAUSE = 5
+TURNSTILE_SETTLE_SEC = (0.6, 1.6)
+TURNSTILE_RECLICK_SEC = 8
+TURNSTILE_CLICKS = 2
+TURNSTILE_SUCCESS_GRACE_SEC = 4
 SOLVE_PAUSES = (3, 5, 5)
 # The filing leg's fixed waits: the emailed link's page, after 申込する, after 確認 (inside BROWSER_CONFIRM_TIMEOUT).
 LEG_PAUSES = (3, 6, 8)
@@ -153,6 +160,8 @@ def _check_timings():
         ('CHROME_WAIT_SEC must outlast CAPTCHA_TIMEOUT', CHROME_WAIT_SEC > CAPTCHA_TIMEOUT),
         ('TURNSTILE_POLL_SEC must be under TURNSTILE_TOKEN_SEC', 0 < TURNSTILE_POLL_SEC < TURNSTILE_TOKEN_SEC),
         ('TURNSTILE_ATTEMPTS must be at least 1', TURNSTILE_ATTEMPTS >= 1),
+        ('a click must fit in a page load', 0 <= TURNSTILE_SETTLE_SEC[0] <= TURNSTILE_SETTLE_SEC[1]
+         and TURNSTILE_SETTLE_SEC[1] + TURNSTILE_RECLICK_SEC < TURNSTILE_TOKEN_SEC and TURNSTILE_CLICKS >= 1),
         ('the leg\'s pauses must leave most of BROWSER_CONFIRM_TIMEOUT', 2 * sum(LEG_PAUSES) < BROWSER_CONFIRM_TIMEOUT),
         ('EVIDENCE_TIMEOUT must be short', 0 < EVIDENCE_TIMEOUT <= 30),
     ) if not ok]

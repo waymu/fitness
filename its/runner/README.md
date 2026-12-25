@@ -21,6 +21,7 @@ python3 main.py                               # local: config.py's settings, for
 python3 check_env.py                          # preflight: .env, IMAP, the confirmation gate
 python3 remote.py preflight                   # the workflow's first step: GET /runner/config, run=0|1
 python3 chrome.py                             # solve only; writes the s= cache
+python3 chrome.py --probe [watch,legacy,cdp,x11]   # Turnstile trials (its-probe.yml): codes on stdout
 cd its/runner && python3 test_its.py && python3 test_remote.py   # tests (a substring selects, -v logs)
 ```
 
@@ -36,7 +37,7 @@ Stdlib + curl; `chrome.py` needs `pydoll-python` (requirements.txt, imported laz
 | `main.py` | URL monitor, `Supervisor` (one scanner per month, a watchdog), `RemoteRun` (`--remote`) |
 | `book_hotels.py` | The curl layer, scan and hold; `apply_settings`, `_hold_gate`, `notify`; `log()` formats every line |
 | `confirm_booking.py` | The hold queue and the emailed leg; `_commit_gate`, `imap_check` |
-| `chrome.py` | The one Chrome: Turnstile solve and the filing leg |
+| `chrome.py` | The one Chrome: Turnstile solve (the widget read through CDP, the probe) and the filing leg |
 | `remote.py` | Worker client: claim, reports, bookings queue, the lease fence |
 | `restart.py` | The Run step's wrapper: crash restarts, same deadline and run id (../README.md "Watchdog") |
 | `logs.py` | The private log (fd 1/2) and the allowlisted public line |
@@ -53,8 +54,8 @@ for "No services".
 
 **Confirming**: holds pair oldest-to-oldest with unclaimed links; no mail within `CONFIRM_MAIL_TIMEOUT` drops the hold
 with `HUMAN NEEDED`. `confirm_allowed()` (AUTO_CONFIRM and the 11-day floor) is checked at enqueue and again on the
-申込内容確認画面; non-empty `unmapped` never submits. The Turnstile click: centred checkbox first, left edge second
-(SITE.md §6).
+申込内容確認画面; non-empty `unmapped` never submits. The Turnstile click: the checkbox once drawn, where its frame
+draws it, by X11 (xdotool) where it runs, else CDP (SITE.md §6).
 
 ## The remote runner (`--remote`)
 
@@ -69,7 +70,11 @@ bookings and the lease; remote.py mirrors app/src/lib/its/contract.ts by hand. E
 - **Bounded**: `--deadline`, a drain ≤ 15 min, `run_end`; a stop, a ban or a silent Worker ends it. Run id
   `GITHUB_RUN_ID-GITHUB_RUN_ATTEMPT`; dates are Tokyo's. **Reports** every 30 s and after each hold or outcome.
 - **Outcome codes** (lastError's `cls`, `solve_failed` and `human_needed` details): lower-case codes from
-  `confirm_booking.outcome_code` and chrome.py; the app's list is contract.ts's `HUMAN_NEEDED_DETAILS`.
+  `confirm_booking.outcome_code` and chrome.py; the app's list is contract.ts's `HUMAN_NEEDED_DETAILS`. A failed
+  solve's is its last page load's (`chrome.outcome`): `rejected` (検証に失敗しました), `looped` (clicked, 検証中, the
+  checkbox again), `click_ignored`, `not_ready` (no checkbox offered), `verify_stuck`, `expired`, `widget_error`,
+  `no_token` (成功 drawn, no token read), `no_widget`, `no_frame`; else `timeout`, `no_calendar`, `chrome_<exc>`.
+  The public `solve` line adds `clicks` and `tries` (page loads).
 
 ## Logs
 

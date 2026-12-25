@@ -1,0 +1,585 @@
+{
+ "_": "Cloudflare Turnstile's frame (body, closed shadow root pierced) as CDP's DOM.getDocument gives it, recorded 2026-12-25 from the test sitekey 3x00000000000000000000FF (interactive) in Chrome 159, data-language ja; trimmed (random classes, the logo's svg, blank text dropped); `box`: DOM.getBoxModel's border box in the frame, null when not drawn (test_its.py: test_turnstile_*).",
+ "body": {
+  "nodeType": 1,
+  "nodeName": "BODY",
+  "nodeValue": "",
+  "attributes": [],
+  "shadowRoots": [
+   {
+    "nodeType": 11,
+    "nodeName": "#document-fragment",
+    "nodeValue": "",
+    "shadowRootType": "closed",
+    "children": [
+     {
+      "nodeType": 1,
+      "nodeName": "STYLE",
+      "nodeValue": "",
+      "attributes": []
+     },
+     {
+      "nodeType": 1,
+      "nodeName": "DIV",
+      "nodeValue": "",
+      "attributes": [
+       "class",
+       "main-wrapper"
+      ],
+      "children": [
+       {
+        "nodeType": 1,
+        "nodeName": "DIV",
+        "nodeValue": "",
+        "attributes": [
+         "id",
+         "_4fd9dc16c971dea1c2a60170",
+         "aria-live",
+         "polite",
+         "aria-atomic",
+         "true",
+         "style",
+         "display: flex;"
+        ],
+        "children": [
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_3223f9aeed7247b766ef3c6d",
+           "style",
+           "display: grid;"
+          ],
+          "box": [
+           9,
+           20.5,
+           175,
+           24.0
+          ],
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "role",
+             "alert",
+             "style",
+             "display: flex;"
+            ],
+            "box": [
+             9,
+             20.5,
+             175,
+             24.0
+            ],
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "LABEL",
+              "nodeValue": "",
+              "children": [
+               {
+                "nodeType": 1,
+                "nodeName": "INPUT",
+                "nodeValue": "",
+                "attributes": [
+                 "type",
+                 "checkbox",
+                 "aria-label",
+                 "私はロボットではありません"
+                ],
+                "box": [
+                 9,
+                 20.5,
+                 175,
+                 24.0
+                ]
+               },
+               {
+                "nodeType": 1,
+                "nodeName": "SPAN",
+                "nodeValue": "",
+                "attributes": [
+                 "aria-hidden",
+                 "true"
+                ]
+               },
+               {
+                "nodeType": 1,
+                "nodeName": "SPAN",
+                "nodeValue": "",
+                "attributes": [
+                 "aria-hidden",
+                 "true"
+                ],
+                "children": [
+                 {
+                  "nodeType": 3,
+                  "nodeName": "#text",
+                  "nodeValue": "私はロボットではありません"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_0d4678f91d0beabf0ac410f7",
+           "style",
+           "display: none; visibility: hidden;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "box": null
+           },
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_9842c22aa3b5164829417ca9"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "SPAN",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_26583565c3a66dd4e517ff7b"
+              ],
+              "children": [
+               {
+                "nodeType": 3,
+                "nodeName": "#text",
+                "nodeValue": "検証中..."
+               }
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "DIV",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_c5b19678422525898a967779",
+               "style",
+               "display: none;"
+              ],
+              "children": [
+               {
+                "nodeType": 1,
+                "nodeName": "SPAN",
+                "nodeValue": "",
+                "attributes": [
+                 "id",
+                 "_b69ed5f56c74726c460a84fe"
+                ],
+                "children": [
+                 {
+                  "nodeType": 3,
+                  "nodeName": "#text",
+                  "nodeValue": "スタックしましたか?"
+                 }
+                ]
+               },
+               {
+                "nodeType": 1,
+                "nodeName": "A",
+                "nodeValue": "",
+                "attributes": [
+                 "href",
+                 "#refresh",
+                 "id",
+                 "_7a2c1bfe6710b76446abaa28"
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_a31400c66e14ab48d4ffbbc0",
+           "role",
+           "alert",
+           "style",
+           "display: none;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "SPAN",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_d30f3c3f9eed0900b62da1f6"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 3,
+              "nodeName": "#text",
+              "nodeValue": "成功しました!"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_630c58f09905b48cad37421e",
+           "role",
+           "alert",
+           "style",
+           "display: none;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_2cf4e0d04176dc1825fcd4ff"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "P",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_00a27f450f3fc5f3a8c6ec41"
+              ],
+              "children": [
+               {
+                "nodeType": 3,
+                "nodeName": "#text",
+                "nodeValue": "検証に失敗しました"
+               }
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_6f5b8fa827a1e3dffb140e58",
+               "href",
+               "#refresh"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_fd73fbac921c91988ad8bf6a",
+           "role",
+           "alert",
+           "style",
+           "display: none;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_c5e57a1930dd11d997e51489"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "P",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_cea0493d7e0a7489ec1cc1c9"
+              ],
+              "children": [
+               {
+                "nodeType": 3,
+                "nodeName": "#text",
+                "nodeValue": "確認期限が切れました"
+               }
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "href",
+               "#refresh",
+               "id",
+               "_0a57f12ae28926efeb225789"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_e762109b483b6eca1113b6de",
+           "role",
+           "alert",
+           "style",
+           "display: none;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_22ac1b3cd5089fb9f0619583"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "P",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_0e245edb23ded0178c9f1a33"
+              ],
+              "children": [
+               {
+                "nodeType": 3,
+                "nodeName": "#text",
+                "nodeValue": "確認期限が切れました"
+               }
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "href",
+               "#refresh",
+               "id",
+               "_07c20b9df9805c6e803b384a"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_ded78d127d7b0aeff3cdcec5",
+           "role",
+           "alert",
+           "style",
+           "display: none;"
+          ],
+          "box": null,
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_64ac041e0bc4b138a36ee379"
+            ],
+            "box": null,
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "P",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "challenge-error-text"
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "id",
+               "_9249f74c83a0af9e9b569a84",
+               "href",
+               "#refresh"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "nodeType": 1,
+          "nodeName": "DIV",
+          "nodeValue": "",
+          "attributes": [
+           "id",
+           "_7bf49b7d6d01fe89e01dc822"
+          ],
+          "box": [
+           218,
+           5.5,
+           73,
+           54.0
+          ],
+          "children": [
+           {
+            "nodeType": 1,
+            "nodeName": "A",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_c4e6cce052ffa9df09c629ca",
+             "target",
+             "_blank",
+             "href",
+             "https://www.cloudflare.com/products/turnstile/?utm_source=turnstile&utm_campaign=widget",
+             "rel",
+             "noopener noreferrer",
+             "aria-label",
+             "Cloudflare、新しいタブで開きます"
+            ],
+            "box": [
+             218,
+             10.5,
+             73,
+             29.0
+            ]
+           },
+           {
+            "nodeType": 1,
+            "nodeName": "DIV",
+            "nodeValue": "",
+            "attributes": [
+             "id",
+             "_27a6fec07202678248430979"
+            ],
+            "box": [
+             218,
+             39.5,
+             73,
+             20.0
+            ],
+            "children": [
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "target",
+               "_blank",
+               "rel",
+               "noopener noreferrer",
+               "href",
+               "https://www.cloudflare.com/ja-jp/privacypolicy/",
+               "aria-label",
+               "プライバシー、新しいタブで開きます"
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "SPAN",
+              "nodeValue": "",
+              "children": [
+               {
+                "nodeType": 3,
+                "nodeName": "#text",
+                "nodeValue": " • "
+               }
+              ]
+             },
+             {
+              "nodeType": 1,
+              "nodeName": "A",
+              "nodeValue": "",
+              "attributes": [
+               "target",
+               "_blank",
+               "rel",
+               "noopener noreferrer",
+               "href",
+               "/cdn-cgi/challenge-platform/help",
+               "aria-label",
+               "ヘルプ、新しいタブで開きます"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "nodeType": 1,
+        "nodeName": "DIV",
+        "nodeValue": "",
+        "children": [
+         {
+          "nodeType": 3,
+          "nodeName": "#text",
+          "nodeValue": "テスト専用です。見かけたらサイト所有者に報告してください"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

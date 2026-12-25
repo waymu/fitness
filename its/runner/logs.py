@@ -37,10 +37,12 @@ FIELDS = {
     'solves_ok': 'int', 'solves_failed': 'int', 'unsynced': 'int', 'events': 'int',
     'dates': 'int', 'months': 'int', 'skip': 'int', 'pri': 'int', 'guests': 'int', 'auto': 'int', 'interval': 'num',
     'restarts': 'int', 'active': 'int', 'worker': 'int', 'gate_closed': 'int', 'reclaim': 'int',
-    'search': 'int',
+    'search': 'int', 'clicks': 'int', 'tries': 'int', 'trial': 'int',
     'secs': 'num', 'waited_s': 'num', 'uptime_min': 'num', 'ok_age_s': 'num', 'left_min': 'num', 'outage_s': 'num',
+    'at_s': 'num',
     'phase': 'code', 'name': 'code', 'step': 'code', 'cls': 'code', 'detail': 'code', 'spot': 'code', 'why': 'code',
-    'host': 'code', 'origin': 'code', 'thread': 'code', 'reason': 'code',
+    'host': 'code', 'origin': 'code', 'thread': 'code', 'reason': 'code', 'how': 'code', 'state': 'code',
+    'outcome': 'code',
     'exc': 'class',
 }
 

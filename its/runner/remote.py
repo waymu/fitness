@@ -135,6 +135,11 @@ def _id(s, default):
     return s if isinstance(s, str) and _ID_RE.match(s) else default
 
 
+def _counts(f, *names):
+    """The fields among `names` that are counts (an older main.py sends none: nothing)."""
+    return {k: f[k] for k in names if _is_int(f.get(k)) and f[k] >= 0}
+
+
 def _same_entry(have, sent):
     """The record's entry is the one we sent (an ack), not another under the same id."""
     return all(have.get(k) == sent.get(k) for k in ('kind', 'date', 'hotel', 'runId', 'number'))
@@ -432,13 +437,14 @@ class Remote:
                     self.solves['lastOkAt'] = self._ms()
                     self.solves['lastSecs'] = f.get('secs')
                     self.solves['lastSpot'] = f.get('spot') if f.get('spot') in SPOTS else None
-                    self.public('solve', ok=1, secs=f.get('secs'), spot=self.solves['lastSpot'])
+                    self.public('solve', ok=1, secs=f.get('secs'), spot=self.solves['lastSpot'],
+                                **_counts(f, 'clicks', 'tries'))
                 else:
                     self.solves['failed'] += 1
                     cls = _id(f.get('cls'), 'unsolved')
                     self.error('solve', None, cls)
                     self.event('solve_failed', detail=cls)
-                    self.public('solve', ok=0, secs=f.get('secs'), cls=cls)
+                    self.public('solve', ok=0, secs=f.get('secs'), cls=cls, **_counts(f, 'clicks', 'tries'))
         if kind == 'confirmed' or (kind == 'human_needed' and f.get('maybe_filed')):
             self._done_changed()   # at once: a second hold for this night queued behind it must not be filed
 

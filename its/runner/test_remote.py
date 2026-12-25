@@ -787,10 +787,9 @@ def test_contract_limits_parity():
     check('arrays parity: stopReason', m and tuple(re.findall(r"'([a-z_]+)'", m.group(1))) == remote.STOP_REASONS,
           m and m.group(1))
     m = re.search(r"lastSpot: ((?:'[a-z_]+' \| )+)null", ts)
-    spots = {chrome._checkbox_spot({'x': 0, 'y': 0, 'width': 960, 'height': 65}, a)[2] for a in (1, 2)}
-    check('arrays parity: lastSpot, and chrome clicks only those spots',
-          m and tuple(re.findall(r"'([a-z_]+)'", m.group(1))) == remote.SPOTS and spots == set(remote.SPOTS),
-          f'{m and m.group(1)} vs {remote.SPOTS}, {spots}')
+    check('arrays parity: lastSpot, and chrome reports only one of those spots',
+          m and tuple(re.findall(r"'([a-z_]+)'", m.group(1))) == remote.SPOTS and chrome.SPOT in remote.SPOTS,
+          f'{m and m.group(1)} vs {remote.SPOTS}, {chrome.SPOT}')
     m = re.search(r'const ID_RE = /\^(.*)\$/;', ts)
     check('arrays parity: ID_RE', m and m.group(1) + r'\Z' == remote._ID_RE.pattern, f'{m and m.group(1)} vs '
           f'{remote._ID_RE.pattern}')
@@ -1273,17 +1272,19 @@ def test_report_fits_the_workers_limits():
     check('limits: the full name reaches the record', [x['hotel'] for x in model.booked('hold')][-1:] == [long_name])
 
 
-def test_turnstile_click_spot():
+def test_turnstile_click_point():
+    """The click lands on the checkbox's square where the frame draws it: the input's left end (a square its height),
+    on the page at the iframe's content box. On the ITS page (frame (490, 100, 300, 65), input (9, 20.5, 175, 24)) that
+    is the pixel the old centred-box formula hit, (511, 134); a shifted layout moves it with the frame."""
     import chrome
-    wide = {'x': 100, 'y': 200, 'width': 960, 'height': 65}
-    check('spot: first the centred box\'s checkbox (x + w/2 − 150 + 22)',
-          chrome._checkbox_spot(wide, 1) == (100 + 480 - 150 + 22, 232, 'centre'), str(chrome._checkbox_spot(wide, 1)))
-    check('spot: second the left edge (x + 28)', chrome._checkbox_spot(wide, 2) == (128, 232, 'left'))
-    check('spot: third centred again', chrome._checkbox_spot(wide, 3)[2] == 'centre')
-    narrow = {'x': 10, 'y': 0, 'width': 300, 'height': 65}
-    check('spot: a 300 px container is the box itself', chrome._checkbox_spot(narrow, 1)[0] == 32)
-    tiny = {'x': 10, 'y': 0, 'width': 120, 'height': 65}
-    check('spot: never left of the container', chrome._checkbox_spot(tiny, 1)[0] == 32)
+    box = (9, 20.5, 175, 24)
+    check('point: the square, from the frame and the input', chrome.checkbox_point((490, 100, 300, 65), box)
+          == (511, 132.5), str(chrome.checkbox_point((490, 100, 300, 65), box)))
+    check('point: follows the frame when the layout shifts', chrome.checkbox_point((90, 340, 300, 65), box)
+          == (111, 372.5))
+    check('blind: the square\'s spot in a frame whose inside can\'t be read', chrome.blind_point((490, 100, 300, 65))
+          == (511, 132.5))
+    check('blind: never past the middle of a narrow frame', chrome.blind_point((0, 0, 30, 40)) == (15, 20))
 
 
 def test_client_over_http():
@@ -2331,7 +2332,7 @@ class FakeChrome:
     def __enter__(self):
         c = self.c
         names = ('launch', '_pause', 'minimise', '_kill_stray_chrome', 'USER_AGENT_CACHE', 'CALENDAR_URL_CACHE',
-                 'CAPTCHA_TIMEOUT', 'BROWSER_CONFIRM_TIMEOUT', 'solve_turnstile', '_click_turnstile_checkbox')
+                 'CAPTCHA_TIMEOUT', 'BROWSER_CONFIRM_TIMEOUT', 'solve_turnstile', 'attempt')
         self.saved = {k: getattr(c, k) for k in names}
         self.saved_debug = bh.DEBUG_DIR
 
@@ -2340,9 +2341,9 @@ class FakeChrome:
         c.launch = lambda: FakeBrowser(self.tab)
         c._pause, c.minimise, c._kill_stray_chrome = nothing, nothing, lambda: None
 
-        async def no_token(_tab, _attempt=1):
-            return None, 'centre'   # the click needs pydoll's input commands; here it never yields a token
-        c._click_turnstile_checkbox = no_token
+        async def no_token(_tab, _widget, _how, **_k):
+            return None, 'unsolved', 0, []   # a page load that never yields a token (the widget needs a real Chrome)
+        c.attempt = no_token
         c.USER_AGENT_CACHE = os.path.join(self.tmpdir, 'ua.txt')
         c.CALENDAR_URL_CACHE = os.path.join(self.tmpdir, 'url.txt')
         for k, v in self.timeouts.items():
@@ -2374,7 +2375,7 @@ def test_solve_outcome_codes_and_evidence(tmpdir):
         with FakeChrome(os.path.join(tmpdir, f'solve-{i}'), tab, **timeouts) as fc:
             os.makedirs(fc.tmpdir)
             if solved:
-                async def token(_tab):
+                async def token(_tab, _browser=None):
                     return 'tok'
                 chrome.solve_turnstile = token
             out = asyncio.run(chrome.get_calendar_url())
@@ -2387,7 +2388,7 @@ def test_solve_outcome_codes_and_evidence(tmpdir):
     with FakeChrome(os.path.join(tmpdir, 'solve-ok'), FakeTab(url='https://x/calendar_apply/calendar_select?s=1')) as fc:
         os.makedirs(fc.tmpdir)
 
-        async def token(_tab):
+        async def token(_tab, _browser=None):
             return 'tok'
         chrome.solve_turnstile = token
         out = asyncio.run(chrome.get_calendar_url())

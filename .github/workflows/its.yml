@@ -17,6 +17,7 @@ on:
       - '.github/actions/node-app/**'
       - '.github/workflows/its-runner.yml'
       - '.github/workflows/its-health.yml'
+      - '.github/workflows/its-probe.yml'
       - '.github/scripts/ops-issue.sh'
       - '.github/scripts/status-alert.sh'
   pull_request:

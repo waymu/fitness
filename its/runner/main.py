@@ -161,14 +161,16 @@ def url_monitor(stop_event=None):
                 if new_url:
                     last_solve = time.time()
                     log(f"{G}New URL saved — {new_url}{X}")
-                    book_hotels.notify('solve', ok=True, secs=info.get('secs'), spot=info.get('spot'))
+                    book_hotels.notify('solve', ok=True, secs=info.get('secs'), spot=info.get('spot'),
+                                       clicks=info.get('clicks'), tries=info.get('tries'))
                     continue
                 if info.get('secs') is None:
                     # Chrome was busy filing an application: deferred, not a failed solve.
                     book_hotels.notify('solve', ok=None)
                 else:
                     log(f"{R}CAPTCHA solve failed ({info.get('cls') or 'unsolved'}), will retry next cycle{X}")
-                    book_hotels.notify('solve', ok=False, secs=info.get('secs'), cls=info.get('cls') or 'unsolved')
+                    book_hotels.notify('solve', ok=False, secs=info.get('secs'), cls=info.get('cls') or 'unsolved',
+                                       clicks=info.get('clicks'), tries=info.get('tries'))
             except Exception as e:
                 log(f"{R}CAPTCHA solve error: {e!r}{X}")
                 book_hotels.notify('solve', ok=False, cls=chrome.chrome_cls(e))

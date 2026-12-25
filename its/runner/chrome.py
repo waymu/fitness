@@ -9,14 +9,15 @@ a browser between 申込する and 確認, with no way to learn which side of th
 died on. Under the lock, anything `pgrep` finds really is an orphan.
 
 **Turnstile** detects Playwright's bundled Chromium and a HeadlessChrome UA; pydoll
-driving real Chrome over CDP passes, and a minimised window still passes. The checkbox
-sits in a cross-origin iframe reachable only by CDP mouse events, at the centre of the
-widget's 300 px box (`_checkbox_spot`; the left-edge spot is the second attempt). On
-Linux (Actions) Chrome runs headed under xvfb, not minimised (xvfb has no window
-manager to minimise to). See its/SITE.md §6.
+driving real Chrome over CDP passes, and a minimised window still passes. `Widget` reads
+the challenge's state through CDP (the checkbox, 検証中, 成功, 検証に失敗しました, …: the
+section's note) and the solve clicks the checkbox only once it is drawn, where it is
+drawn: with a real pointer through the X server where it can (`click_method`: Actions'
+xvfb and xdotool), else CDP mouse events. On Linux (Actions) Chrome runs headed under
+xvfb, not minimised (xvfb has no window manager to minimise to). See its/SITE.md §6.
 
-`last_solve` records how the latest solve went (seconds, which spot), for the runner's
-reports.
+`last_solve` records how the latest solve went (seconds, clicks, attempts, the widget's
+last state, a failure's code), for the runner's reports.
 
 **`submit()`** files the emailed leg: the site refuses curl's POST (its/SITE.md §5), so
 Chrome is the only committer. **It presses 確認**, past which a real reservation exists, so:
@@ -36,13 +37,16 @@ pydoll is imported inside the functions that need it, never at module scope: it 
 one dependency, and a booking that already holds a room and has had its mail sent must
 not be lost to its absence.
 
-    python3 chrome.py       # solve, cache the calendar URL
+    python3 chrome.py                    # solve, cache the calendar URL
+    python3 chrome.py --probe [kinds]    # its-probe.yml: trials (PROBES), codes on stdout
 """
 import asyncio
 import contextlib
 import json
 import os
+import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -53,6 +57,7 @@ from datetime import datetime
 from config import (
     BROWSER_CONFIRM_TIMEOUT, CALENDAR_URL_CACHE, CAPTCHA_TIMEOUT, USER_AGENT_CACHE,
     TURNSTILE_ATTEMPTS, TURNSTILE_POLL_SEC, TURNSTILE_TOKEN_SEC, TURNSTILE_RELOAD_PAUSE, SOLVE_PAUSES, LEG_PAUSES,
+    TURNSTILE_SETTLE_SEC, TURNSTILE_RECLICK_SEC, TURNSTILE_CLICKS, TURNSTILE_SUCCESS_GRACE_SEC,
     CHROME_WAIT_SEC, EVIDENCE_TIMEOUT,
 )
 import book_hotels as bh
@@ -62,17 +67,20 @@ _CONFIRM_TEXT = '申込内容確認'
 
 _LINUX = sys.platform.startswith('linux')
 
-# The latest solve's outcome: {'secs': float, 'spot': 'centre' | 'left' | None, 'cls': a failure's code or None}.
-# Written by `get_calendar_url`, read by main.py's URL monitor for the reports. `cls`: `timeout` (CAPTCHA_TIMEOUT),
-# `chrome_<exception>`, `unsolved` (no token after every attempt), `no_calendar` (solved, but 次へ led elsewhere).
-last_solve = {'secs': None, 'spot': None, 'cls': None}
+# The latest solve's outcome: {'secs': float, 'spot': 'centre' (the checkbox clicked) | None, 'cls': a failure's code
+# or None, 'tries': page loads, 'clicks', 'state': the widget's last}. Written by `get_calendar_url`, read by main.py's
+# URL monitor for the reports. `cls`: the last page load's `outcome()` code, `timeout` (CAPTCHA_TIMEOUT),
+# `chrome_<exception>`, `no_calendar` (solved, but 次へ led elsewhere), `unsolved` (none of those).
+last_solve = {'secs': None, 'spot': None, 'cls': None, 'tries': 0, 'clicks': 0, 'state': None}
 
 # The latest filing leg: whether 申込する was pressed (a timeout after it is `submit_unknown`, before it nothing was
 # sent: `leg_timeout`).
 last_leg = {'applied': False}
 
-# Every fixed wait on a page goes through this; the tests replace it (no real sleeps).
+# Every fixed wait on a page goes through this, and the solve's timing reads `_clock`; the tests replace both (no
+# real sleeps: a scripted widget on a fake clock).
 _pause = asyncio.sleep
+_clock = time.monotonic
 
 
 # ── one Chrome at a time ─────────────────────────────────────────────
@@ -240,83 +248,443 @@ async def _save_user_agent(tab):
         log(f'Could not record user agent: {e}')
 
 
-# The widget draws a 300 px box centred in the `.cf-turnstile` container (960 px wide on
-# the page), its checkbox 22 px in from the box's left edge (its/SITE.md §6). The second attempt clicks 28 px in from
-# the container's own left edge.
+# The widget, as measured (its/SITE.md §6): `.cf-turnstile` holds a closed shadow root with Cloudflare's cross-origin
+# iframe, an out-of-process frame with its own CDP target. Inside it the body's closed shadow root holds one block per
+# state under an `aria-live` container, one drawn at a time: the checkbox (label > input[type=checkbox]), 検証中,
+# 成功しました, 検証に失敗しました, 確認期限が切れました, an error (#challenge-error-text). Ids and classes are random per
+# build, so a block is known by its checkbox or its words (the page asks for ja; en in case it stops asking), never by
+# a class. `Widget` reads all of it with CDP's DOM domain (pierce: closed shadow roots too) and box models: no script
+# runs in Cloudflare's frame.
+_CF_HOST = 'challenges.cloudflare.com'
+_WORDS = (('verifying', ('検証中', 'verifying')), ('success', ('成功', 'success')),
+          ('failed', ('失敗', 'fail')), ('expired', ('期限', 'expired', 'タイムアウト', 'timed out')))
+# Blocks drawn at once (mid-transition): a result wins over the checkbox, the checkbox over the spinner.
+_PRECEDENCE = ('success', 'failed', 'expired', 'error', 'checkbox', 'verifying')
+# A drawn result that ends a page load: the next attempt reloads for a fresh challenge.
+_DEAD = ('failed', 'expired', 'error')
+# Elements that make a frame without the aria-live container `unknown` (its markup changed), not `loading` (an empty
+# body, its shadow root not filled yet).
+_CONTENT = ('DIV', 'INPUT', 'LABEL', 'SPAN', 'P', 'A', 'BUTTON', 'IMG', 'CANVAS', 'svg')
+# The widget's own geometry, for a frame whose inside can't be read: the checkbox's square 21 px in, centred
+# vertically, in a 300 px box centred in `.cf-turnstile` (the pre-12-25 click, the probe's `legacy`).
 _WIDGET_W = 300
-_CHECKBOX_IN = 22
-_LEFT_IN = 28
+_CHECKBOX_IN = 21
+# A frame whose inside stays out of reach this long is clicked blind (the square's spot in its box).
+BLIND_AFTER_SEC = 6
+# `last_solve['spot']` after a solve that clicked: the contract's lastSpot keeps its old words (the Worker refuses
+# others), and the checkbox clicked wherever it is drawn is the old `centre`.
+SPOT = 'centre'
+
+# How the checkbox is clicked: `x11`, a real pointer through the X server (xdotool, under the workflow's xvfb), or
+# `cdp`, CDP mouse events. ITS_TURNSTILE_CLICK overrides; the default is x11 where it can run.
+CLICKS = ('x11', 'cdp')
 
 
-def _checkbox_spot(bounds, attempt):
-    """`(x, y, spot)` to click on this attempt: the drawn checkbox at the centred box
-    (`x + w/2 − 150 + 22`) first, the container's left-edge spot (`x + 28`) second, then centred
-    again. A container narrower than the box clamps to its own left edge."""
-    y = int(bounds['y'] + bounds['height'] / 2)
-    if attempt % 2 == 0:
-        return int(bounds['x'] + _LEFT_IN), y, 'left'
-    left = bounds['x'] + max(0.0, bounds['width'] / 2 - _WIDGET_W / 2)
-    return int(left + _CHECKBOX_IN), y, 'centre'
+def click_method():
+    forced = os.environ.get('ITS_TURNSTILE_CLICK', '').strip()
+    if forced in CLICKS:
+        return forced
+    return 'x11' if _LINUX and os.environ.get('DISPLAY') and shutil.which('xdotool') else 'cdp'
 
 
-async def _click_turnstile_checkbox(tab, attempt=1):
-    """Find the Turnstile widget and click its checkbox via CDP mouse events.
+# ── the widget's DOM (CDP nodes: dicts) ──
 
-    Returns `(token, spot)`: the cf-turnstile-response token string (None on failure)
-    and which spot was clicked.
-    """
+def _kids(n):
+    """A node's children: its shadow roots (closed ones too, with pierce), a same-process frame's document, its
+    children."""
+    doc = [n['contentDocument']] if n.get('contentDocument') else []
+    return (n.get('shadowRoots') or []) + doc + (n.get('children') or [])
+
+
+def _attrs(n):
+    a = n.get('attributes') or []
+    return dict(zip(a[::2], a[1::2]))
+
+
+def _find(n, pred):
+    """Every node under `n` (itself included) matching `pred`, in document order."""
+    out, stack = [], [n]
+    while stack:
+        x = stack.pop()
+        if pred(x):
+            out.append(x)
+        stack.extend(reversed(_kids(x)))
+    return out
+
+
+def _text(n):
+    return ''.join(x.get('nodeValue') or '' for x in _find(n, lambda x: x.get('nodeType') == 3))
+
+
+def _is_checkbox(n):
+    return n.get('nodeName') == 'INPUT' and _attrs(n).get('type') == 'checkbox'
+
+
+def _is_cf_frame(n):
+    return n.get('nodeName') == 'IFRAME' and _CF_HOST in _attrs(n).get('src', '')
+
+
+def _is_container(n):
+    return 'cf-turnstile' in _attrs(n).get('class', '').split()
+
+
+async def classify(root, drawn):
+    """The widget's state from its frame's document (`root`, pierced) and `drawn(node)`, awaited: the node's border box
+    `(x, y, w, h)` in the frame, None when not drawn. `(state, box)`, `box` the checkbox input's while it is drawn.
+    States: `loading` (no blocks yet), `blank` (nothing known drawn), `unknown` (no aria-live container though the
+    frame has content: the markup changed), else the drawn block's kind (_PRECEDENCE)."""
+    live = _find(root, lambda n: n.get('nodeName') == 'DIV' and 'aria-live' in _attrs(n))
+    if not live:
+        return ('unknown' if _find(root, lambda n: n.get('nodeName') in _CONTENT) else 'loading'), None
+    shown, box = [], None
+    for block in _kids(live[0]):
+        if block.get('nodeType') != 1 or not await drawn(block):
+            continue
+        cb = next(iter(_find(block, _is_checkbox)), None)
+        cb_box = await drawn(cb) if cb else None
+        if cb_box:
+            shown.append('checkbox')
+            box = cb_box
+            continue
+        words = _text(block).lower()
+        kind = next((k for k, ws in _WORDS if any(w in words for w in ws)), None)
+        if kind is None and _find(block, lambda n: _attrs(n).get('id') == 'challenge-error-text'):
+            kind = 'error'
+        if kind:
+            shown.append(kind)
+    state = next((k for k in _PRECEDENCE if k in shown), 'blank')
+    return state, (box if state == 'checkbox' else None)
+
+
+def outline(root, limit=80):
+    """The frame's document as short lines (the probe's private log): each element's tag, its telling attributes
+    (aria-live, role, type, a non-random id, the inline display) and text; the logo's svg left out."""
+    lines, stack = [], [(root, 0)]
+    while stack and len(lines) < limit:
+        n, depth = stack.pop()
+        a = _attrs(n)
+        if n.get('nodeType') == 3:
+            t = (n.get('nodeValue') or '').strip()
+            if t:
+                lines.append('  ' * depth + repr(t[:40]))
+            continue
+        bits = [n.get('nodeName', '?')] + [f'{k}={a[k]!r}' for k in ('aria-live', 'role', 'type') if k in a]
+        if a.get('id') and not a['id'].startswith('_'):
+            bits.append(f"id={a['id']!r}")
+        if 'display' in a.get('style', ''):
+            bits.append(re.sub(r'\s+', ' ', a['style'])[:40])
+        if n.get('shadowRootType'):
+            bits.append(f"shadow={n['shadowRootType']}")
+        lines.append('  ' * depth + ' '.join(bits))
+        if n.get('nodeName') != 'svg':
+            stack.extend((c, depth + 1) for c in reversed(_kids(n)))
+    return lines
+
+
+def checkbox_point(frame, box):
+    """The page point at the checkbox's square: the input's left end, `box` its border box in the frame at `frame`
+    (the iframe's content box on the page)."""
+    x, y, _w, h = box
+    return frame[0] + x + h / 2, frame[1] + y + h / 2
+
+
+def blind_point(frame):
+    """Where the checkbox is when the frame's inside can't be read: the square in the 300 px box (left-aligned in a
+    wider frame)."""
+    x, y, w, h = frame
+    return x + min(_CHECKBOX_IN, w / 2), y + h / 2
+
+
+class Widget:
+    """The captcha page's Turnstile, read through CDP: the iframe from the page's DOM, its inside from the frame's own
+    session (attached once per frame: a reload makes a new one). A read is a few local CDP calls."""
+
+    def __init__(self, tab, browser):
+        self.tab, self.browser = tab, browser
+        self.frame_id = self.session = None
+        self.frame = None       # the iframe's content box on the page (x, y, w, h), once seen
+        self.blind_since = None # since when the frame's inside can't be reached
+        self.root = None        # the frame's document at the last read (the probe's outline)
+
+    async def _cmd(self, method, params=None, session=None, browser=False):
+        cmd = {'method': method, 'params': params or {}}
+        if session:
+            cmd['sessionId'] = session
+        handler = self.browser._connection_handler if (session or browser) else self.tab._connection_handler
+        r = await handler.execute_command(cmd, timeout=10)
+        if not isinstance(r, dict) or 'error' in r:
+            raise RuntimeError(f"{method}: {((r or {}).get('error') or {}).get('message', 'no answer')}")
+        return r.get('result') or {}
+
+    async def _quad(self, node_id, session=None, which='border'):
+        try:
+            q = (await self._cmd('DOM.getBoxModel', {'nodeId': node_id}, session))['model'][which]
+        except (RuntimeError, KeyError, TypeError):
+            return None
+        w, h = q[4] - q[0], q[5] - q[1]
+        return (q[0], q[1], w, h) if w > 0 and h > 0 else None
+
+    async def _attach(self, frame_id):
+        """The challenge frame's session: by its frame id (an out-of-process frame's target id), else the one target
+        loading Cloudflare's challenge. None while Chrome hasn't made the frame's target yet."""
+        if frame_id and frame_id == self.frame_id:
+            return self.session
+        ids = [frame_id] if frame_id else []
+        try:
+            targets = (await self._cmd('Target.getTargets', browser=True)).get('targetInfos') or []
+            ids += [t['targetId'] for t in reversed(targets)
+                    if t.get('type') == 'iframe' and _CF_HOST in (t.get('url') or '') and t['targetId'] not in ids]
+        except RuntimeError:
+            pass
+        for target in ids:
+            if target == self.frame_id:
+                return self.session
+            try:
+                self.session = (await self._cmd('Target.attachToTarget', {
+                    'targetId': target, 'flatten': True}, browser=True))['sessionId']
+            except (RuntimeError, KeyError):
+                continue
+            self.frame_id = target
+            return self.session
+        return None
+
+    async def read(self):
+        """`(state, point)`: `no_widget` (no `.cf-turnstile`), `no_frame` (no challenge iframe yet), or the frame's
+        state (`classify`; `loading` while its inside can't be reached, `unknown` once that lasts BLIND_AFTER_SEC);
+        `point` the page point to click: the checkbox's square while it is drawn, the blind spot while `unknown`."""
+        page = (await self._cmd('DOM.getDocument', {'depth': -1, 'pierce': True}))['root']
+        iframe = next(iter(_find(page, _is_cf_frame)), None)
+        if iframe is None:
+            return ('no_frame' if _find(page, _is_container) else 'no_widget'), None
+        self.frame = await self._quad(iframe['nodeId'], which='content') or self.frame
+        if iframe.get('contentDocument'):          # a same-process frame (no site isolation): read in place
+            root, session = iframe['contentDocument'], None
+        else:
+            session = await self._attach(iframe.get('frameId'))
+            if session is None:
+                self.blind_since = self.blind_since or _clock()
+                if _clock() - self.blind_since < BLIND_AFTER_SEC or not self.frame:
+                    return 'loading', None
+                return 'unknown', blind_point(self.frame)
+            root = (await self._cmd('DOM.getDocument', {'depth': -1, 'pierce': True}, session))['root']
+        self.blind_since = None
+        self.root = root
+        state, box = await classify(root, lambda n: self._quad(n['nodeId'], session))
+        if not self.frame:
+            return state, None
+        if state == 'checkbox' and box:
+            return state, checkbox_point(self.frame, box)
+        return state, (blind_point(self.frame) if state == 'unknown' else None)
+
+
+async def _token(tab):
+    """The widget's response token, or '': the page's Turnstile API, else the form field it fills."""
+    return value(await tab.execute_script(
+        "try { const t = window.turnstile && turnstile.getResponse(); if (t) return t; } catch (e) {} "
+        "return document.querySelector('input[name=\"cf-turnstile-response\"]')?.value || ''"))
+
+
+# ── the click ──
+# A person's click: the pointer travels to the square in a few small moves along a slight curve, rests, presses,
+# holds, releases. Each wait goes through `_pause` (the tests' no-op).
+MOVE_ACK_SEC = 0.3
+
+
+def _path(start, end, steps):
+    """Points from `start` to `end` along a quadratic curve bowed to one side, `end` last."""
+    (x0, y0), (x1, y1) = start, end
+    bow = random.uniform(-0.25, 0.25)
+    cx, cy = (x0 + x1) / 2 + bow * (y1 - y0), (y0 + y1) / 2 - bow * (x1 - x0)
+    pts = []
+    for i in range(1, steps + 1):
+        t = i / steps
+        pts.append(((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1,
+                    (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1))
+    return pts
+
+
+def _start_near(point):
+    """Where the pointer comes from: below and left of the target, as from the page's 次へ."""
+    return point[0] - random.uniform(80, 220), point[1] + random.uniform(60, 160)
+
+
+async def click_cdp(tab, point):
+    """The click through CDP. A move is acknowledged only when the page draws its next frame, and an idle page draws
+    none (each would wait Chrome's 5 s): a move waits MOVE_ACK_SEC, then the next goes (Chrome keeps their order).
+    The press and the release are acknowledged at once."""
     from pydoll.commands.input_commands import InputCommands
+    from pydoll.exceptions import CommandExecutionTimeout
     from pydoll.protocol.input.types import MouseEventType, MouseButton
 
-    cf = await tab.find(class_name='cf-turnstile', timeout=10, raise_exc=False)
-    if not cf:
-        log('No Cloudflare Turnstile widget found on page')
-        return None, None
+    async def send(kind, x, y, wait):
+        extra = {'button': MouseButton.LEFT, 'click_count': 1} if kind != MouseEventType.MOUSE_MOVED else {}
+        try:
+            await tab._connection_handler.execute_command(InputCommands.dispatch_mouse_event(
+                type=kind, x=int(round(x)), y=int(round(y)), **extra), timeout=wait)
+            return True
+        except CommandExecutionTimeout:
+            return False
 
-    bounds = await cf.get_bounds_using_js()
-    log(f'Turnstile widget bounds: x={bounds["x"]:.0f} y={bounds["y"]:.0f} '
-        f'w={bounds["width"]:.0f} h={bounds["height"]:.0f}')
+    unacked = 0
+    for x, y in _path(_start_near(point), point, random.randint(6, 10)):
+        unacked += not await send(MouseEventType.MOUSE_MOVED, x, y, MOVE_ACK_SEC)
+        await _pause(random.uniform(0.012, 0.03))
+    if unacked:
+        log(f'  {unacked} pointer move(s) not acknowledged in {MOVE_ACK_SEC}s (an idle page)')
+    await _pause(random.uniform(0.08, 0.25))
+    await send(MouseEventType.MOUSE_PRESSED, *point, 10)
+    await _pause(random.uniform(0.06, 0.14))
+    await send(MouseEventType.MOUSE_RELEASED, *point, 10)
 
-    # The checkbox sits in a cross-origin iframe: CDP mouse events cross iframe
-    # boundaries; DOM clicks do not.
-    x, y, spot = _checkbox_spot(bounds, attempt)
-    log(f'Clicking Turnstile checkbox at ({x}, {y}), the {spot} spot...')
 
-    for event in (MouseEventType.MOUSE_PRESSED, MouseEventType.MOUSE_RELEASED):
-        await tab._connection_handler.execute_command(
-            InputCommands.dispatch_mouse_event(
-                type=event, x=x, y=y, button=MouseButton.LEFT, click_count=1))
-        await _pause(0.1)
+def _xdotool(*args):
+    subprocess.run(['xdotool', *[str(a) for a in args]], capture_output=True, timeout=5, check=True)
 
-    deadline = time.time() + TURNSTILE_TOKEN_SEC
-    while time.time() < deadline:
+
+async def _screen_origin(tab):
+    """The viewport's top-left on the X screen. Measured: the pointer moved over the page (inside the window, below
+    the widget) and a listener reads where the page saw it; else the window's position plus the browser's toolbar."""
+    await tab.execute_script("window.__itsAt = null; addEventListener('mousemove', "
+                             "e => { window.__itsAt = [e.screenX - e.clientX, e.screenY - e.clientY]; }, "
+                             "{capture: true, once: true});")
+    geo = json.loads(value(await tab.execute_script(
+        'return JSON.stringify([screenX, screenY, outerWidth - innerWidth, outerHeight - innerHeight, innerHeight])'))
+        or '[0, 0, 0, 0, 600]')
+    sx, sy, dw, dh, ih = geo
+    guess = (sx + dw / 2, sy + dh)
+    for dx in (0, 7):
+        _xdotool('mousemove', int(guess[0] + 40 + dx), int(guess[1] + ih - 40))
+        await _pause(0.15)
+        seen = json.loads(value(await tab.execute_script('return JSON.stringify(window.__itsAt)')) or 'null')
+        if seen:
+            return seen[0], seen[1]
+    log('X11: the page saw no pointer move; using the window geometry')
+    return guess
+
+
+async def click_x11(tab, point):
+    ox, oy = await _screen_origin(tab)
+    target = (point[0] + ox, point[1] + oy)
+    for x, y in _path(_start_near(target), target, random.randint(10, 16)):
+        _xdotool('mousemove', int(round(x)), int(round(y)))
+        await _pause(random.uniform(0.012, 0.03))
+    await _pause(random.uniform(0.08, 0.25))
+    _xdotool('mousedown', 1)
+    await _pause(random.uniform(0.06, 0.14))
+    _xdotool('mouseup', 1)
+
+
+async def click(tab, point, how):
+    """Click the page point `point` by `how`; an X11 click that fails (no display, xdotool gone) is made through CDP."""
+    if how == 'x11':
+        try:
+            return await click_x11(tab, point)
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            log(f'X11 click failed ({type(e).__name__}: {e}); clicking through CDP')
+    await click_cdp(tab, point)
+
+
+# ── one page load, then the solve ──
+
+def outcome(states, clicks, after=()):
+    """A failed page load's code (lastError's `cls`, `solve_failed`'s detail, the public line), from the widget's
+    states (oldest first), the clicks and the states seen after the first: `rejected` (検証に失敗しました), `expired`,
+    `widget_error`, `no_token` (成功しました drawn, no token read: the token's field changed), `no_widget`, `no_frame`,
+    `looped` (clicked, 検証中, the checkbox again: Turnstile's silent refusal), `click_ignored` (clicked, the checkbox
+    stayed), `not_ready` (never offered a checkbox), `verify_stuck` (検証中 to the end), else `unsolved`."""
+    last = states[-1] if states else 'no_widget'
+    named = {'failed': 'rejected', 'expired': 'expired', 'error': 'widget_error', 'success': 'no_token',
+             'no_widget': 'no_widget', 'no_frame': 'no_frame'}
+    if last in named:
+        return named[last]
+    if clicks and last in ('checkbox', 'unknown'):
+        return 'looped' if 'verifying' in after else 'click_ignored'
+    if not clicks and 'checkbox' not in states:
+        return 'not_ready'
+    if last == 'verifying':
+        return 'verify_stuck'
+    return 'unsolved'
+
+
+async def attempt(tab, widget, how, on=None, budget=None, max_clicks=None):
+    """One page load's challenge: watch the widget, click the checkbox once it has been drawn a person's moment (again
+    if it comes back), stop at a token or a drawn failure. `(token, code, clicks, states)`; `on(kind, **fields)`
+    (awaited if a coroutine) hears each state (`state`) and click (`click`), with the seconds since the load's start
+    (the probe's public lines)."""
+    start = _clock()
+    deadline = start + (TURNSTILE_TOKEN_SEC if budget is None else budget)
+    limit = TURNSTILE_CLICKS if max_clicks is None else max_clicks
+    states, after, clicks, drawn_at, clicked_at, success_at, unread = [], [], 0, None, None, None, 0
+    settle = random.uniform(*TURNSTILE_SETTLE_SEC)
+
+    async def tell(kind, **f):
+        r = on(kind, **f) if on else None
+        if asyncio.iscoroutine(r):
+            await r
+
+    while True:
+        token = await _token(tab)
+        if token:
+            return token, 'solved', clicks, states
+        now = _clock()
+        if now >= deadline:
+            break
+        try:
+            state, point = await widget.read()
+        except Exception as e:
+            unread += 1
+            if unread == 1:
+                log(f'  widget: unreadable ({type(e).__name__}: {e})')
+            state, point = 'unknown', widget.frame and blind_point(widget.frame)
+        if not states or states[-1] != state:
+            states.append(state)
+            if clicks:
+                after.append(state)
+            log(f'  widget: {state} ({now - start:.1f}s)')
+            await tell('state', state=state, at_s=round(now - start, 1))
+        if state in _DEAD:
+            break
+        if state == 'success':
+            success_at = success_at or now
+            if now - success_at > TURNSTILE_SUCCESS_GRACE_SEC:
+                break
+        elif point and state in ('checkbox', 'unknown'):
+            drawn_at = drawn_at or now
+            wait = TURNSTILE_RECLICK_SEC if clicked_at is not None else settle
+            since = now - (clicked_at if clicked_at is not None else drawn_at)
+            if since >= wait and clicks < limit:
+                log(f'  clicking the {"checkbox" if state == "checkbox" else "blind spot"} at '
+                    f'({point[0]:.0f}, {point[1]:.0f}) via {how}')
+                await click(tab, point, how)
+                clicks += 1
+                clicked_at = _clock()
+                await tell('click', at_s=round(clicked_at - start, 1))
+        else:
+            drawn_at = None
         await _pause(TURNSTILE_POLL_SEC)
-        token = value(await tab.execute_script(
-            'return document.querySelector'
-            '(\'input[name="cf-turnstile-response"]\')?.value || ""'))
+    return None, outcome(states, clicks, after), clicks, states
+
+
+async def solve_turnstile(tab, browser):
+    """Solve Cloudflare Turnstile on the captcha page: the token, or None. `last_solve` gets the clicks, the attempts,
+    the widget's last state and a failure's code (`outcome`)."""
+    widget = Widget(tab, browser)
+    how = click_method()
+    for n in range(1, TURNSTILE_ATTEMPTS + 1):
+        log(f'═══ Turnstile attempt {n}/{TURNSTILE_ATTEMPTS} ({how}) ═══')
+        token, code, clicks, states = await attempt(tab, widget, how)
+        last_solve.update(tries=n, clicks=last_solve['clicks'] + clicks, state=states[-1] if states else None)
         if token:
             # Length only: this is Cloudflare's single-use response token.
-            log(f'Turnstile token obtained ({len(token)} chars)')
-            return token, spot
-        log(f'  Waiting for token ({TURNSTILE_TOKEN_SEC - (deadline - time.time()):.0f}s)...')
-
-    log('Turnstile token not generated within timeout')
-    return None, spot
-
-
-async def solve_turnstile(tab):
-    """Solve Cloudflare Turnstile on the given pydoll tab. The token, or None."""
-    for attempt in range(1, TURNSTILE_ATTEMPTS + 1):
-        log(f'═══ Turnstile attempt {attempt}/{TURNSTILE_ATTEMPTS} ═══')
-        token, spot = await _click_turnstile_checkbox(tab, attempt)
-        if token:
-            last_solve['spot'] = spot
+            log(f'Turnstile token obtained ({len(token)} chars; states {">".join(states) or "-"}, clicks {clicks})')
+            last_solve['spot'] = SPOT if clicks else None
             return token
-        if attempt < TURNSTILE_ATTEMPTS:
+        last_solve['cls'] = code
+        log(f'Attempt {n}: {code} (states {">".join(states) or "-"}, clicks {clicks})')
+        if n < TURNSTILE_ATTEMPTS:
             log('Reloading page for fresh Turnstile challenge...')
             await tab.refresh()
             await _pause(TURNSTILE_RELOAD_PAUSE)
-
     log('Failed to solve Turnstile after all attempts')
     return None
 
@@ -328,7 +696,7 @@ async def get_calendar_url():
     hang would stop all booking behind a healthy-looking process. Serialised against
     the application-filing browser. None on failure or timeout, with `last_solve['cls']` saying which.
     """
-    last_solve.update(secs=None, spot=None, cls=None)
+    last_solve.update(secs=None, spot=None, cls=None, tries=0, clicks=0, state=None)
     with hold() as owned:
         if not owned:
             log('Chrome is busy filing an application; deferring this solve')
@@ -364,7 +732,7 @@ async def _solve_and_cache():
     async with launch() as browser:
         tab = await browser.start()
         try:
-            return await _solve_on(tab)
+            return await _solve_on(tab, browser)
         except asyncio.CancelledError:
             await evidence(tab, 'solve', 'timeout')
             raise
@@ -373,8 +741,9 @@ async def _solve_and_cache():
             raise
 
 
-async def _solve_on(tab):
-    pause_home, pause_captcha, pause_next = SOLVE_PAUSES
+async def _to_captcha(tab):
+    """The home page, then カレンダーから探す: the captcha page (the solve's and the probe's way in)."""
+    pause_home, pause_captcha, _ = SOLVE_PAUSES
     await minimise(tab)
 
     log('Navigating to ITS homepage...')
@@ -397,10 +766,15 @@ async def _solve_on(tab):
     if 'calendar_apply' not in url:
         log(f'WARNING: unexpected URL (expected calendar_apply): {url}')
 
-    if not await solve_turnstile(tab):
+
+async def _solve_on(tab, browser):
+    pause_next = SOLVE_PAUSES[2]
+    await _to_captcha(tab)
+
+    if not await solve_turnstile(tab, browser):
         log('FAILED to solve Turnstile')
-        last_solve['cls'] = 'unsolved'
-        await evidence(tab, 'solve', 'unsolved')
+        last_solve['cls'] = last_solve['cls'] or 'unsolved'
+        await evidence(tab, 'solve', last_solve['cls'])
         return None
 
     log('Turnstile solved! Submitting form...')
@@ -579,5 +953,83 @@ async def _leg(tab, link, values, log, tag, allow_commit, after_apply, confirm_b
                                               'unknown, check the mailbox for a 申込完了メール')
 
 
+# ── the probe (its-probe.yml) ──
+
+# A trial: `watch` (no click), `legacy` (the pre-12-25 click: at once, the container's centred spot, no pointer
+# travel), `cdp` and `x11` (the solver's page load with that click).
+PROBES = ('watch', 'legacy', 'cdp', 'x11')
+PROBE_TRIAL_SEC = 25
+
+
+async def _legacy_click(tab):
+    """The pre-12-25 solver's click: pressed and released at once at the checkbox of a 300 px box centred in the
+    container, no pointer travel."""
+    from pydoll.commands.input_commands import InputCommands
+    from pydoll.protocol.input.types import MouseEventType, MouseButton
+
+    b = json.loads(value(await tab.execute_script(
+        "const r = document.querySelector('.cf-turnstile')?.getBoundingClientRect(); "
+        "return JSON.stringify(r ? [r.x, r.y, r.width, r.height] : null)")) or 'null')
+    if not b:
+        return False
+    x, y, w, h = b
+    point = (int(x + max(0.0, w / 2 - _WIDGET_W / 2) + 22), int(y + h / 2))
+    for kind in (MouseEventType.MOUSE_PRESSED, MouseEventType.MOUSE_RELEASED):
+        await tab._connection_handler.execute_command(InputCommands.dispatch_mouse_event(
+            type=kind, x=point[0], y=point[1], button=MouseButton.LEFT, click_count=1))
+        await _pause(0.1)
+    return True
+
+
+async def _probe_trial(n, how):
+    import logs
+
+    async def on(kind, **f):
+        logs.public(f'probe_{kind}', trial=n, how=how, **f)
+        if kind == 'state':
+            if widget.root is not None:
+                log('  frame:\n' + '\n'.join(outline(widget.root)))
+            await evidence(tab, f'probe{n}_{how}', f.get('state') or 'state')
+
+    t0 = time.monotonic()
+    async with launch() as browser:
+        tab = await browser.start()
+        await _to_captcha(tab)
+        widget = Widget(tab, browser)
+        legacy = how == 'legacy' and await _legacy_click(tab)
+        if legacy:
+            logs.public('probe_click', trial=n, how=how, at_s=0.0)
+        token, code, clicks, states = await attempt(
+            tab, widget, how if how in CLICKS else 'cdp', on=on, budget=PROBE_TRIAL_SEC,
+            max_clicks=TURNSTILE_CLICKS if how in CLICKS else 0)
+        logs.public('probe_trial', trial=n, how=how, outcome=code, clicks=clicks + int(bool(legacy)),
+                    secs=round(time.monotonic() - t0, 1))
+        log(f'Probe {n} ({how}): {code}, states {">".join(states) or "-"}' + (f', token {len(token)} chars' if token else ''))
+        await evidence(tab, f'probe{n}_{how}', 'end')
+
+
+def probe(plan):
+    """Diagnose Turnstile from where the runner runs: each trial a fresh Chrome on the captcha page (its-probe.yml;
+    its/README.md "Investigating"). Public: each state and click with its second, each trial's outcome (codes and
+    numbers); everything else to the private log, the evidence (HTML, screenshots) to the debug dir."""
+    import logs
+    from config import STATE_DIR
+    logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
+    logs.public('probe_start', n=len(plan), how=click_method())
+    for n, how in enumerate(plan, 1):
+        try:
+            asyncio.run(asyncio.wait_for(_probe_trial(n, how), PROBE_TRIAL_SEC + 60))
+        except Exception as e:
+            log(f'Probe {n} ({how}) failed: {e!r}')
+            logs.public('probe_trial', trial=n, how=how, outcome='timeout' if isinstance(e, asyncio.TimeoutError)
+                        else chrome_cls(e))
+        with hold():
+            _kill_stray_chrome()
+
+
 if __name__ == '__main__':
-    asyncio.run(get_calendar_url())
+    if '--probe' in sys.argv:
+        kinds = [k for a in sys.argv[sys.argv.index('--probe') + 1:] for k in a.split(',') if k in PROBES]
+        probe(kinds or ['watch', 'legacy', 'cdp', 'x11', 'x11', 'cdp', 'legacy', 'watch'])
+    else:
+        asyncio.run(get_calendar_url())

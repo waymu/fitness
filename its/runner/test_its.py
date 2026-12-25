@@ -1680,6 +1680,298 @@ def test_captcha_timeout_wrapper():
         cs._solve_and_cache, cs.CAPTCHA_TIMEOUT, cs._kill_stray_chrome = saved
 
 
+# ── Turnstile (chrome.py) ───────────────────────────────────────────
+#
+# The widget as CDP sees it: turnstile-widget.json is Cloudflare's frame recorded from the test sitekey (its states are
+# sibling blocks under an aria-live container, one drawn at a time). The other states are that markup with another block
+# drawn, as Cloudflare toggles them. The solve's loop runs against a scripted widget on a fake clock: no Chrome, no
+# sleeps.
+
+_TS_FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'turnstile-widget.json')
+# The recorded blocks, in order: the states the tests draw, by index.
+_TS_BLOCKS = ('checkbox', 'verifying', 'success', 'failed', 'expired', 'timeout', 'error')
+_TS_EN = {'検証中...': 'Verifying...', '成功しました!': 'Success!', '検証に失敗しました': 'Verification failed',
+          '確認期限が切れました': 'Verification expired', '私はロボットではありません': 'Verify you are human'}
+# On the ITS page: the iframe's content box, the checkbox input's border box in it (the 12-19 screenshot's square).
+_TS_FRAME = (490, 100, 300, 65)
+_TS_POINT = (511, 132.5)
+
+
+def _ts_widget(*shown, lang='ja', live=True, error_text=''):
+    """The recorded frame with the blocks `shown` drawn (none: nothing known), its words in `lang`."""
+    import copy
+    import chrome
+    body = copy.deepcopy(json.load(open(_TS_FIXTURE, encoding='utf-8'))['body'])
+    container = chrome._find(body, lambda n: 'aria-live' in chrome._attrs(n))[0]
+    blocks = [n for n in container['children'] if n.get('nodeType') == 1]
+    for name, block in zip(_TS_BLOCKS, blocks):
+        on = name in shown
+        for n in chrome._find(block, lambda n: n.get('nodeType') == 1):
+            if 'box' in n or n is block:
+                n['box'] = ([9, 20.5, 175, 24] if name == 'checkbox' else [0, 0, 300, 65]) if on else None
+    if error_text:
+        p = chrome._find(blocks[6], lambda n: chrome._attrs(n).get('id') == 'challenge-error-text')[0]
+        p['children'] = [{'nodeType': 3, 'nodeName': '#text', 'nodeValue': error_text}]
+    if lang == 'en':
+        for t in chrome._find(body, lambda n: n.get('nodeType') == 3):
+            t['nodeValue'] = _TS_EN.get(t['nodeValue'], t['nodeValue'])
+    if not live:
+        a = container['attributes']
+        i = a.index('aria-live')
+        del a[i:i + 2]
+    return body
+
+
+def _ts_classify(root):
+    import asyncio
+    import chrome
+
+    async def drawn(n):
+        b = n.get('box')
+        return tuple(b) if b else None
+    return asyncio.run(chrome.classify(root, drawn))
+
+
+def test_turnstile_reads_each_state():
+    import chrome
+    state, box = _ts_classify(_ts_widget('checkbox'))
+    check('widget: the checkbox, with its box', state == 'checkbox' and box == (9, 20.5, 175, 24), f'{state} {box}')
+    for name, want in (('verifying', 'verifying'), ('success', 'success'), ('failed', 'failed'),
+                       ('expired', 'expired'), ('timeout', 'expired')):
+        for lang in ('ja', 'en'):
+            got = _ts_classify(_ts_widget(name, lang=lang))
+            check(f'widget: {name} ({lang}) reads {want}', got == (want, None), str(got))
+    check('widget: the error block', _ts_classify(_ts_widget('error', error_text='600010'))[0] == 'error')
+    check('widget: nothing known drawn is blank', _ts_classify(_ts_widget())[0] == 'blank')
+    check('widget: mid-transition the checkbox wins over the spinner',
+          _ts_classify(_ts_widget('checkbox', 'verifying'))[0] == 'checkbox')
+    check('widget: and a result over the checkbox', _ts_classify(_ts_widget('checkbox', 'success'))[0] == 'success')
+    check('widget: markup without the aria-live container is unknown, not a state',
+          _ts_classify(_ts_widget('checkbox', live=False)) == ('unknown', None))
+    empty = {'nodeType': 9, 'nodeName': '#document', 'children': [{'nodeType': 1, 'nodeName': 'BODY', 'shadowRoots': [
+        {'nodeType': 11, 'nodeName': '#document-fragment', 'shadowRootType': 'closed'}]}]}
+    check('widget: a frame whose shadow root isn\'t filled yet is still loading', _ts_classify(empty) == ('loading', None))
+    check('widget: its words only from the drawn block', chrome._text(_ts_widget('checkbox')).count('検証中') == 1
+          and _ts_classify(_ts_widget('checkbox'))[0] == 'checkbox')
+    lines = chrome.outline(_ts_widget('checkbox'))
+    check('outline: the probe\'s outline shows the states, no random ids',
+          any("aria-live='polite'" in x for x in lines) and any("type='checkbox'" in x for x in lines)
+          and not any("id='_" in x for x in lines), '\n'.join(lines[:12]))
+
+
+class _TsWidget:
+    """chrome.Widget, scripted: `script` [(second, state)], each state from its second on, on the fake clock `clock`;
+    a click (chrome.click, stubbed) switches to `on_click[i]` (seconds from the click) for the i-th click; `raises`
+    the seconds during which a read raises."""
+
+    def __init__(self, clock, script, on_click=(), raises=None, frame=_TS_FRAME):
+        self.clock, self.script, self.on_click, self.raises = clock, script, list(on_click), raises
+        self.base, self.frame, self.reads = clock[0], frame, 0
+
+    def state(self):
+        t = self.clock[0] - self.base
+        return [s for at, s in self.script if at <= t][-1]
+
+    def clicked(self):
+        if self.on_click:
+            self.script, self.base = self.on_click.pop(0), self.clock[0]
+
+    async def read(self):
+        import chrome
+        self.reads += 1
+        t = self.clock[0] - self.base
+        if self.raises and self.raises[0] <= t < self.raises[1]:
+            raise RuntimeError('DOM.getDocument: no answer')
+        s = self.state()
+        point = (chrome.checkbox_point(self.frame, (9, 20.5, 175, 24)) if s == 'checkbox'
+                 else chrome.blind_point(self.frame) if s == 'unknown' else None)
+        return s, point
+
+
+class _TsRun:
+    """chrome's solve seams on a fake clock: `_clock`, `_pause` (advances it), `_token` (set once the widget's state is
+    `token_on`), `click` (recorded, then the widget's `clicked()`)."""
+
+    def __init__(self, token_on='success'):
+        self.clock, self.clicks, self.token_on, self.widget = [1000.0], [], token_on, None
+
+    def __enter__(self):
+        import chrome
+        self.c = chrome
+        self.saved = {k: getattr(chrome, k) for k in ('_clock', '_pause', '_token', 'click')}
+
+        async def pause(s):
+            self.clock[0] += s
+
+        async def token(_tab):
+            return 'tok' * 200 if self.widget and self.widget.state() == self.token_on else ''
+
+        async def click(_tab, point, how):
+            self.clicks.append((round(self.clock[0] - 1000, 2), point, how))
+            self.widget.clicked()
+        chrome._clock, chrome._pause, chrome._token, chrome.click = (lambda: self.clock[0]), pause, token, click
+        return self
+
+    def __exit__(self, *exc):
+        for k, v in self.saved.items():
+            setattr(self.c, k, v)
+        return False
+
+    def run(self, script, how='x11', **kw):
+        import asyncio
+        self.widget = _TsWidget(self.clock, script, **kw)
+        t0 = self.clock[0]
+        out = asyncio.run(self.c.attempt(None, self.widget, how))
+        return out, round(self.clock[0] - t0, 2)
+
+
+def test_turnstile_attempt_waits_for_the_checkbox():
+    """The 12-18 failure mode: the old solver clicked once, at once, and then only waited. Now the click comes only
+    once the checkbox is drawn and has been for a person's moment, where it is drawn."""
+    import config
+    with _TsRun() as r:
+        (token, code, clicks, states), secs = r.run(
+            [(0, 'no_frame'), (0.5, 'loading'), (1.0, 'verifying'), (3.0, 'checkbox')],
+            on_click=[[(0, 'checkbox'), (0.3, 'verifying'), (1.5, 'success')]])
+        lo, hi = config.TURNSTILE_SETTLE_SEC
+        when = r.clicks[0][0] if r.clicks else None
+        check('attempt: solved with one click', token and code == 'solved' and clicks == 1, f'{code} {clicks}')
+        check('attempt: no click before the checkbox was drawn, then within the settle span',
+              when is not None and 3.0 + lo <= when <= 3.0 + hi + config.TURNSTILE_POLL_SEC, str(r.clicks))
+        check('attempt: on the square, by the chosen method', r.clicks[0][1] == _TS_POINT and r.clicks[0][2] == 'x11',
+              str(r.clicks))
+        check('attempt: the states seen', states[:4] == ['no_frame', 'loading', 'verifying', 'checkbox'], str(states))
+    with _TsRun() as r:
+        (token, code, clicks, _s), _ = r.run([(0, 'verifying'), (1.5, 'success')])
+        check('attempt: a non-interactive pass needs no click', token and clicks == 0 and r.clicks == [], str(r.clicks))
+
+
+def test_turnstile_attempt_outcomes():
+    import config
+    budget = config.TURNSTILE_TOKEN_SEC
+    cases = (
+        ('rejected', [(0, 'checkbox')], {'on_click': [[(0, 'verifying'), (1, 'failed')]]}, 1, budget / 3),
+        ('looped', [(0, 'checkbox')], {'on_click': [[(0, 'verifying'), (2, 'checkbox')]] * 2}, 2, None),
+        ('click_ignored', [(0, 'checkbox')], {}, config.TURNSTILE_CLICKS, None),
+        ('not_ready', [(0, 'verifying')], {}, 0, None),
+        ('verify_stuck', [(0, 'checkbox')], {'on_click': [[(0, 'verifying')]]}, 1, None),
+        ('no_widget', [(0, 'no_widget')], {}, 0, None),
+        ('no_frame', [(0, 'no_frame')], {}, 0, None),
+        ('expired', [(0, 'checkbox')], {'on_click': [[(0, 'verifying'), (2, 'expired')]]}, 1, budget / 3),
+        ('widget_error', [(0, 'error')], {}, 0, budget / 3),
+        ('no_token', [(0, 'verifying'), (1, 'success')], {}, 0, 1 + config.TURNSTILE_SUCCESS_GRACE_SEC + 1.5),
+    )
+    for code, script, kw, want_clicks, within in cases:
+        with _TsRun(token_on='never') as r:
+            (token, got, clicks, states), secs = r.run(script, **kw)
+            check(f'outcome: {code}', token is None and got == code and clicks == want_clicks,
+                  f'{got} clicks={clicks} states={states}')
+            if within is not None:
+                check(f'outcome: {code} ends the page load at once, not at the budget', secs <= within, f'{secs}s')
+            else:
+                check(f'outcome: {code} waits the page load out', budget <= secs <= budget + 1, f'{secs}s')
+    with _TsRun(token_on='never') as r:
+        r.run([(0, 'checkbox')])
+        gap = r.clicks[1][0] - r.clicks[0][0] if len(r.clicks) > 1 else None
+        check('outcome: a click that changed nothing is repeated once, TURNSTILE_RECLICK_SEC later',
+              gap is not None and config.TURNSTILE_RECLICK_SEC <= gap <= config.TURNSTILE_RECLICK_SEC + 1, str(r.clicks))
+
+
+def test_turnstile_attempt_blind_when_unreadable():
+    """A frame whose inside can't be read (the markup changed, a read that raises) still gets the click where the
+    square sits in the frame, never before the settle span."""
+    import chrome
+    import config
+    with _TsRun() as r:
+        (token, code, clicks, states), _ = r.run([(0, 'unknown')], on_click=[[(0, 'verifying'), (1, 'success')]])
+        check('blind: the unknown markup clicked at the square\'s spot', token and r.clicks
+              and r.clicks[0][1] == chrome.blind_point(_TS_FRAME) == _TS_POINT, str(r.clicks))
+        check('blind: after the settle span', r.clicks and r.clicks[0][0] >= config.TURNSTILE_SETTLE_SEC[0],
+              str(r.clicks))
+    with _TsRun(token_on='never') as r:
+        (token, code, clicks, states), _ = r.run([(0, 'checkbox')], raises=(0, 1000))
+        check('blind: reads that raise are unknown, the frame clicked blind', 'unknown' in states and clicks >= 1
+              and r.clicks[0][1] == _TS_POINT and code == 'click_ignored', f'{code} {states} {r.clicks}')
+    with _TsRun(token_on='never') as r:
+        (token, code, clicks, states), _ = r.run([(0, 'checkbox')], raises=(0, 1000), frame=None)
+        check('blind: no frame seen, no blind click', clicks == 0 and r.clicks == [], str(r.clicks))
+
+
+class _TsTab:
+    def __init__(self):
+        self.refreshes = 0
+
+    async def refresh(self):
+        self.refreshes += 1
+
+
+def test_turnstile_solve_reloads_and_reports():
+    import asyncio
+    import chrome
+    saved = (chrome.attempt, chrome._pause, chrome.last_solve.copy())
+
+    def scripted(results):
+        it = iter(results)
+
+        async def attempt(_tab, _widget, _how, **_k):
+            return next(it)
+        return attempt
+
+    async def nothing(*_a):
+        return None
+    try:
+        chrome._pause = nothing
+        for results, want, last in (
+                ([(None, 'rejected', 1, ['checkbox', 'verifying', 'failed']), ('tok', 'solved', 1, ['checkbox'])],
+                 'tok', {'tries': 2, 'clicks': 2, 'spot': 'centre', 'cls': 'rejected'}),
+                ([(None, 'looped', 2, ['checkbox'])] * 3, None, {'tries': 3, 'clicks': 6, 'cls': 'looped'}),
+                ([('tok', 'solved', 0, ['verifying'])], 'tok', {'tries': 1, 'clicks': 0, 'spot': None, 'cls': None})):
+            chrome.attempt = scripted(results)
+            chrome.last_solve.update(secs=None, spot=None, cls=None, tries=0, clicks=0, state=None)
+            tab = _TsTab()
+            out = asyncio.run(chrome.solve_turnstile(tab, None))
+            got = {k: chrome.last_solve[k] for k in last}
+            check(f'solve: {results[-1][1]} after {len(results)} load(s)', out == want and got == last,
+                  f'{out!r} {chrome.last_solve}')
+            check(f'solve: a reload between page loads ({len(results)})', tab.refreshes == len(results) - 1,
+                  str(tab.refreshes))
+    finally:
+        chrome.attempt, chrome._pause = saved[0], saved[1]
+        chrome.last_solve.clear()
+        chrome.last_solve.update(saved[2])
+
+
+def test_turnstile_click_method():
+    import chrome
+    saved = os.environ.get('ITS_TURNSTILE_CLICK')
+    try:
+        os.environ['ITS_TURNSTILE_CLICK'] = 'cdp'
+        check('click: ITS_TURNSTILE_CLICK picks the method', chrome.click_method() == 'cdp')
+        os.environ['ITS_TURNSTILE_CLICK'] = 'bogus'
+        check('click: an unknown override is ignored', chrome.click_method() in chrome.CLICKS)
+    finally:
+        if saved is None:
+            os.environ.pop('ITS_TURNSTILE_CLICK', None)
+        else:
+            os.environ['ITS_TURNSTILE_CLICK'] = saved
+    path = chrome._path((0, 0), (100, 50), 12)
+    check('click: the pointer travels in steps and ends on the target', len(path) == 12 and path[-1] == (100, 50)
+          and all(abs(a[0] - b[0]) < 40 for a, b in zip(path, path[1:])), str(path[:3]))
+
+
+def test_turnstile_public_lines():
+    import logs
+    line, dropped = logs.format_public('solve', {'ok': 0, 'secs': 61.24, 'cls': 'looped', 'clicks': 4, 'tries': 3})
+    check('public: a failed solve says its code, clicks and page loads',
+          line == 'its solve clicks=4 cls=looped ok=0 secs=61.2 tries=3' and not dropped, line)
+    line, dropped = logs.format_public('probe_state', {'trial': 2, 'how': 'x11', 'state': 'checkbox', 'at_s': 3.04})
+    check('public: the probe\'s state line', line == 'its probe_state at_s=3.0 how=x11 state=checkbox trial=2'
+          and not dropped, line)
+    line, dropped = logs.format_public('probe_trial', {'trial': 1, 'how': 'cdp', 'outcome': 'see https://x/?s=1',
+                                                       'state': '検証中'})
+    check('public: no URL or words as a code', dropped == ['outcome', 'state'], line)
+
+
 # ── The emailed leg (steps 7-9) ──────────────────────────────────────
 #
 # Everything past `send_complete` had no coverage at all, which is how a booking

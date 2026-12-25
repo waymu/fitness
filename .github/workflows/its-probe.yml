@@ -1,0 +1,87 @@
+# The ITS booker's Turnstile, diagnosed where the runner runs (its/README.md "Investigating"): `python chrome.py --probe`
+# under xvfb, each trial a fresh Chrome on the captcha page (its/runner/chrome.py PROBES: `watch`, `legacy`, `cdp`,
+# `x11`). The public log gets each trial's widget states and clicks with their seconds and its outcome, codes and
+# numbers only; the private log and the evidence (screenshots, the page's HTML: it carries a session's s=) are
+# age-encrypted to ITS_LOG_RECIPIENT like the runner's (`npm run its:logs -- <run>` fetches either).
+#
+# No Worker, no lease, no hold, no secret: two pages a trial (/ and /calendar_apply), from this job's own address, so it
+# may run beside the runner (SITE.md §2's ban counts one address's requests). By hand only:
+#   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp]
+name: ITS probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: 'Trials, comma-separated (watch, legacy, cdp, x11); empty: all, twice'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: its-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.repository == 'waymu/fitness' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: its
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: its/runner
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install pydoll (hashed), the fonts, age, xdotool
+        run: |
+          python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
+            -r its/runner/requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk age xdotool
+          google-chrome --version
+          echo "ITS_STATE_DIR=$RUNNER_TEMP/its-state" >> "$GITHUB_ENV"   # config.STATE_DIR: outside the checkout
+
+      # chrome.py keeps only the trial names it knows (PROBES), so the input reaches nothing else.
+      - name: Probe
+        working-directory: its/runner
+        timeout-minutes: 15
+        env:
+          TRIALS: ${{ inputs.trials }}
+        run: xvfb-run -a --server-args='-screen 0 1280x1600x24' python chrome.py --probe "$TRIALS"
+
+      # As the runner's: encryption failure (or no recipient) uploads nothing; tar's warnings name files: silenced.
+      - name: Encrypt the private log
+        if: always()
+        env:
+          RECIPIENT: ${{ vars.ITS_LOG_RECIPIENT }}
+        run: |
+          out="$RUNNER_TEMP/its-private.tar.gz.age"
+          rm -f "$out"
+          if [ -z "$RECIPIENT" ] || [ ! -d "$ITS_STATE_DIR" ]; then
+            echo "::warning::no private log uploaded (no ITS_LOG_RECIPIENT or no state dir)"; exit 0
+          fi
+          if tar --warning=none -C "$ITS_STATE_DIR" -czf - . 2>/dev/null | age -R <(printf '%s\n' "$RECIPIENT") -o "$out"; then
+            echo "encrypted: $(stat -c %s "$out") bytes"
+          else
+            rm -f "$out"; echo "::warning::encryption failed: nothing uploaded"
+          fi
+          rm -rf "$ITS_STATE_DIR"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: its-private-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/its-private.tar.gz.age
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0
