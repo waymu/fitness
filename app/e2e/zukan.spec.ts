@@ -1,6 +1,6 @@
 // The ずかん (docs/design.md "Zukan"): the HUD menu's ずかん sheet, every fish, bug, fossil and shell; the found ones with their icon, name
 // and first find (shared between us), silhouettes and ？？？ for the rest.
-import { PINNED_DATE, expect, test } from './fixtures.ts';
+import { PINNED_DATE, expect, test, type Locator } from './fixtures.ts';
 import { CATCH_LINES } from '../src/lib/world/catchLines.ts';
 import { BUGS, FISH } from '../src/lib/world/critters.ts';
 import { POND_FISH } from '../src/lib/world/pondFish.ts';
@@ -139,6 +139,42 @@ for (const vp of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fish-${vp.width}.png` });
   });
 }
+
+// A catch line past its two lines (the ヒラメ's four) shows two and NH's ▼, a tap opens the rest and another closes it;
+// a two-line one (the イカ's) has no ▼. (WebKit's standard line-clamp, 627.1.12 on, lays nothing out past the clamp, so
+// the line measured by its scrollHeight never got its ▼; and WebKit's legacy clamp never took on the ▼'s <button>: the
+// whole line under it.)
+test('a long catch line: two lines and ▼, a tap opens the rest and another closes it; a two-line one has none', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('island-demo.events')) return;
+    const at = Date.parse('2026-07-04T11:00:00+09:00');
+    const events = ['olive-flounder', 'squid'].map((id, i) => ({
+      id: `seed-${i}`, type: 'find', data: { kind: 'fish', id }, queuedAt: at + i, tries: 0, nextAt: 0, ackedAt: at + i
+    }));
+    localStorage.setItem('island-demo.events', JSON.stringify({ day: '2026-07-04', events }));
+  });
+  await page.goto('?demo&date=2026-07-04T12:00');
+  await islandUp(page);
+  await fromMenu(page, 'zukan');
+  await page.locator('[data-zukan="fish"]').click();
+  const head = page.locator('[data-zukan-head]');
+  const lines = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+  await page.locator('button.tile[data-entry="olive-flounder"]').click();
+  const more = head.locator('[data-zukan-detail="olive-flounder"] button.line');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  expect(await lines(more)).toBe(2);
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  expect(await lines(more)).toBe(4);
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  expect(await lines(more)).toBe(2);
+  await page.locator('button.tile[data-entry="squid"]').click();
+  const short = head.locator('[data-zukan-detail="squid"] .line');
+  await expect(short).toBeVisible();
+  expect(await lines(short)).toBe(2);
+  await expect(head.locator('[data-zukan-detail="squid"] button')).toHaveCount(0);
+});
 
 
 // カタログ and レシピ (a balloon's presents): the same page, by NH's categories and the recipes' seasons, built a slice per

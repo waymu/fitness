@@ -173,10 +173,20 @@ test('the guest adds, ticks and edits as a member does; a migrated list reads as
   const island = newIsland();
   seed(island, 'A', ['家事', '洗濯'], [], { 家事: { note: '掃除機\n風呂\n窓\n✓ ゴミ出し' } });
   const [g, a] = await Promise.all([phone(browser, island, 'G', how), phone(browser, island, 'A', how)]);
-  // the note: its first 3 lines shown (pre-line, clamped)
+  // the note: its first 3 lines shown (pre-line, clamped), the 4th cut: its whole text, the clamp lifted, is taller
+  // (not its scrollHeight: WebKit's standard line-clamp, 627.1.12 on, lays nothing out past the clamp to scroll to)
   const note = g.locator('[data-todo-note]');
   await expect(note).toHaveText('掃除機\n風呂\n窓\n✓ ゴミ出し');
-  expect(await note.evaluate((el) => el.scrollHeight > el.clientHeight + 2)).toBe(true);
+  const [shown, whole] = await note.evaluate((el) => {
+    const shown = el.clientHeight;
+    el.style.setProperty('line-clamp', 'none');
+    el.style.setProperty('-webkit-line-clamp', 'none');
+    const whole = el.clientHeight;
+    el.style.removeProperty('line-clamp');
+    el.style.removeProperty('-webkit-line-clamp');
+    return [shown, whole];
+  });
+  expect(whole).toBeGreaterThan(shown + 2);
   await add(g, how, '買い出し');
   await item(g, '洗濯').getByRole('checkbox')[how]();
   await act(g, how, '家事', 'edit');

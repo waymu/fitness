@@ -754,10 +754,16 @@ test('long text and the largest amounts fit at 320 and 393 px: nothing runs off 
           const r = el.getBoundingClientRect();
           if (r.right > w + 0.5 || r.left < -0.5) out.push(`${sel} ${Math.round(r.left)}…${Math.round(r.right)}`);
         }
-      // the note: clamped at two lines (the rest cut), inside its row
-      const desc = document.querySelector('[data-fin-day="2026-11-20"] [data-fin-entry]:not([data-fin-entry^="edemo"]) .entry__desc')!;
+      // the note: clamped at two lines (the rest cut: its whole text, the clamp lifted, is taller), inside its row
+      // (not its scrollHeight: WebKit's standard line-clamp, 627.1.12 on, lays nothing out past the clamp to scroll to)
+      const desc = document.querySelector<HTMLElement>('[data-fin-day="2026-11-20"] [data-fin-entry]:not([data-fin-entry^="edemo"]) .entry__desc')!;
       const h = desc.getBoundingClientRect().height, line = parseFloat(getComputedStyle(desc).lineHeight);
-      if (h > 2 * line + 1 || desc.scrollHeight <= desc.clientHeight) out.push(`note ${Math.round(h)}px of ${line}px lines, ${desc.scrollHeight} scroll`);
+      desc.style.setProperty('line-clamp', 'none');
+      desc.style.setProperty('-webkit-line-clamp', 'none');
+      const whole = desc.getBoundingClientRect().height;
+      desc.style.removeProperty('line-clamp');
+      desc.style.removeProperty('-webkit-line-clamp');
+      if (h > 2 * line + 1 || whole <= h + 1) out.push(`note ${Math.round(h)}px of ${line}px lines, ${Math.round(whole)}px whole`);
       return out;
     });
     expect(off, `at ${width}px`).toEqual([]);

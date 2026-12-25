@@ -74,11 +74,18 @@
   const starts = $derived(runs.reduce<number[]>((a, _r, i) => [...a, i ? a[i - 1] + runs[i - 1].entries.length : 0], []));
   let pick = $state<Entry | null>(null);
   let line = $state('');
-  /** The catch line runs past its two lines (measured as it shows), and whether it's opened to the full text. */
+  /** The catch line runs past its two lines (measured as it shows: taller with its clamp lifted a moment; its
+   *  scrollHeight no longer tells, as WebKit's standard line-clamp, 627.1.12 on, lays nothing out past the clamp), and
+   *  whether it's opened to the full text. */
   let long = $state(false);
   let more = $state(false);
   const measure = (el: HTMLElement) => {
-    if (el.scrollHeight > el.clientHeight + 1) long = true;
+    const shown = el.clientHeight;
+    el.style.setProperty('-webkit-line-clamp', 'none');
+    el.style.setProperty('line-clamp', 'none');
+    if (el.scrollHeight > shown + 1) long = true;
+    el.style.removeProperty('-webkit-line-clamp');
+    el.style.removeProperty('line-clamp');
   };
 
   async function open(e: Entry) {
@@ -124,10 +131,11 @@
                 {/each}
               </span>
               {#if line && long}
-                <!-- a long catch line shows two lines and NH's ▼; a tap opens the rest (and closes it again) -->
-                <button type="button" class="line more" class:open={more} aria-expanded={more} data-sfx="tick" onclick={() => (more = !more)}>{line}</button>
+                <!-- a long catch line shows two lines and NH's ▼; a tap opens the rest (and closes it again) (clamped on a
+                     span: WebKit's -webkit-line-clamp never takes on a <button>, which showed the whole line under its ▼) -->
+                <button type="button" class="line more" class:open={more} aria-expanded={more} data-sfx="tick" onclick={() => (more = !more)}><span class="clamp">{line}</span></button>
               {:else if line}
-                <p class="line" {@attach measure}>{line}</p>
+                <p class="line clamp" {@attach measure}>{line}</p>
               {/if}
             </div>
           </div>
@@ -197,13 +205,11 @@
   .each { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--text-soft); font-size: var(--fs-s); font-weight: 700; }
   .one { display: inline-flex; align-items: center; gap: 4px; }
   /* the catch line: two lines at most until opened */
-  .line {
-    margin: 2px 0 0; font-size: var(--fs-s); font-weight: 700; line-height: 1.5; white-space: pre-line;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
-  }
-  .line.open { display: block; -webkit-line-clamp: none; line-clamp: none; }
+  .line { margin: 2px 0 0; font-size: var(--fs-s); font-weight: 700; line-height: 1.5; white-space: pre-line; }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .open .clamp { display: block; -webkit-line-clamp: none; line-clamp: none; }
   .more {
-    appearance: none; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer;
+    display: block; appearance: none; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer;
     position: relative; width: 100%; padding: 0 18px 0 0; border-radius: 8px;
   }
   /* NH's ▼ (more to read) at the end of the second line, turned up once opened */
