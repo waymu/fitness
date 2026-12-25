@@ -189,4 +189,6 @@ or no good solve, for `STALL_AFTER_SEC` (an hour) while runners kept reporting, 
 
 Workers Free, account-wide: [observability "Account-wide"](../docs/ops/observability.md#account-wide). A runner all
 day: ~3,200 Worker requests, ~7,300 DO requests (the watchdog's alarm fires every ~90 s), ~3,000 rows written (122 in a measured hour, ~479 before; a
-report's heartbeat and the day's counts one key, `bot.ts` BEAT), ~1,000 alarm writes; the cron 288 a day.
+report's heartbeat and the day's counts one key, `bot.ts` BEAT), ~1,000 alarm writes; the cron 288 a day. The solver's
+polls (`GET /runner/session` every 15 s, solver.py POLL_SEC) add ~5,800 Worker and DO requests a day, its sessions
+~60 rows written.
