@@ -130,11 +130,13 @@ def spawn(command):
 
 
 # The probe's launch variants (`--probe cdp+gl`): `gl` WebGL on SwiftShader (a GPU-less runner has none: "WebGL1
-# blocklisted"), `sandbox` without --no-sandbox, `en` an English locale.
+# blocklisted"), `sandbox` without --no-sandbox, `en` an English locale, `warp` through Cloudflare WARP's local proxy
+# (its-probe.yml `warp`).
 VARIANTS = {
     'gl': ('--enable-unsafe-swiftshader', '--use-angle=swiftshader'),
     'sandbox': (),
     'en': (),
+    'warp': ('--proxy-server=socks5://127.0.0.1:40000',),
 }
 
 
@@ -163,8 +165,9 @@ def launch(variants=()):
 
 async def minimise(tab):
     """Hide the window without going headless — minimised still renders, and passes.
-    Not on Linux: under xvfb nobody sees it, and the measured passes were not minimised."""
-    if _LINUX:
+    Not on Linux: under xvfb nobody sees it, and the measured passes were not minimised. Not on Actions at all (the
+    probe's macOS runner): a minimised or hidden macOS window draws no frames and drops CDP clicks (measured 12-25)."""
+    if _LINUX or os.environ.get('GITHUB_ACTIONS') == 'true':
         return
     try:
         win = await tab._connection_handler.execute_command(

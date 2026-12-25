@@ -1,35 +1,49 @@
 # The ITS booker's Turnstile, diagnosed where the runner runs (its/README.md "Investigating"): `python chrome.py --probe`
-# under xvfb, each trial a fresh Chrome on the captcha page (its/runner/chrome.py PROBES: `watch`, `legacy`, `cdp`,
-# `x11`). The public log gets each trial's widget states and clicks with their seconds and its outcome, codes and
-# numbers only; the private log and the evidence (screenshots, the page's HTML: it carries a session's s=) are
-# age-encrypted to ITS_LOG_RECIPIENT like the runner's (`npm run its:logs -- <run>` fetches either).
+# (under xvfb on Linux), each trial a fresh Chrome on the captcha page (its/runner/chrome.py PROBES: `watch`, `legacy`,
+# `cdp`, `x11`, with launch VARIANTS). The public log gets each trial's widget states and clicks with their seconds and
+# its outcome, codes and numbers only; the private log and the evidence (screenshots, the page's HTML: it carries a
+# session's s=) are age-encrypted to ITS_LOG_RECIPIENT like the runner's (`npm run its:logs -- <run>` fetches either;
+# no age on Windows: nothing uploaded). `os` runs it on another runner; `warp` sends the `+warp` trials' Chrome through
+# Cloudflare WARP (proxy mode, Linux): another egress than the runner's.
 #
 # No Worker, no lease, no hold, no secret: two pages a trial (/ and /calendar_apply), from this job's own address, so it
 # may run beside the runner (SITE.md §2's ban counts one address's requests). By hand only:
-#   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp]
+#   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp] [-f os=macos-latest] [-f warp=true]
 name: ITS probe
 
 on:
   workflow_dispatch:
     inputs:
       trials:
-        description: 'Trials, comma-separated (watch, legacy, cdp, x11); empty: all, twice'
+        description: 'Trials, comma-separated (watch, legacy, cdp, x11, each +gl +sandbox +utc +en +warp); empty: all, twice'
         required: false
         default: ''
+      os:
+        description: 'Runner'
+        type: choice
+        options: [ubuntu-latest, macos-latest, windows-latest]
+        default: ubuntu-latest
+      warp:
+        description: 'Connect Cloudflare WARP in proxy mode for the +warp trials (Linux)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: its-probe
+  group: its-probe-${{ inputs.os }}-${{ inputs.warp }}
   cancel-in-progress: false
 
 jobs:
   probe:
     if: github.repository == 'waymu/fitness' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
     timeout-minutes: 20
     environment: its
+    defaults:
+      run:
+        shell: bash
     env:
       TZ: Asia/Tokyo
     steps:
@@ -42,24 +56,48 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install pydoll (hashed), the fonts, age, xdotool
+      # requirements.txt's hashes are Linux x86_64's: elsewhere pydoll comes unhashed (this job holds no secret).
+      - name: Install pydoll, the fonts, age, xdotool
         run: |
-          python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
-            -r its/runner/requirements.txt
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk age xdotool
-          google-chrome --version
           echo "ITS_STATE_DIR=$RUNNER_TEMP/its-state" >> "$GITHUB_ENV"   # config.STATE_DIR: outside the checkout
+          if [ "$RUNNER_OS" = Linux ]; then
+            python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
+              -r its/runner/requirements.txt
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk age xdotool
+          else
+            python -m pip install --quiet --disable-pip-version-check --only-binary=:all: pydoll-python==2.22.0
+            if [ "$RUNNER_OS" = macOS ]; then brew install --quiet age || true; fi
+          fi
 
-      # chrome.py keeps only the trial names it knows (PROBES), so the input reaches nothing else.
+      - name: Connect WARP (proxy mode, 127.0.0.1:40000)
+        if: inputs.warp && runner.os == 'Linux'
+        run: |
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp.gpg] https://pkg.cloudflareclient.com/ noble main" \
+            | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq cloudflare-warp
+          for _ in 1 2 3 4 5; do warp-cli --accept-tos registration new && break; sleep 3; done
+          warp-cli --accept-tos mode proxy
+          warp-cli --accept-tos connect
+          for _ in $(seq 1 20); do warp-cli --accept-tos status | grep -q Connected && break; sleep 2; done
+          warp-cli --accept-tos status | head -3
+          curl -fsS --max-time 10 -x socks5h://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^warp='
+
+      # chrome.py keeps only the trial names it knows (PROBES, VARIANTS), so the input reaches nothing else.
       - name: Probe
         working-directory: its/runner
         timeout-minutes: 15
         env:
           TRIALS: ${{ inputs.trials }}
-        run: xvfb-run -a --server-args='-screen 0 1280x1600x24' python chrome.py --probe "$TRIALS"
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args='-screen 0 1280x1600x24' python chrome.py --probe "$TRIALS"
+          else
+            python chrome.py --probe "$TRIALS"
+          fi
 
-      # As the runner's: encryption failure (or no recipient) uploads nothing; tar's warnings name files: silenced.
+      # As the runner's: encryption failure (or no recipient, no age) uploads nothing; tar's warnings name files: silenced.
       - name: Encrypt the private log
         if: always()
         env:
@@ -67,11 +105,11 @@ jobs:
         run: |
           out="$RUNNER_TEMP/its-private.tar.gz.age"
           rm -f "$out"
-          if [ -z "$RECIPIENT" ] || [ ! -d "$ITS_STATE_DIR" ]; then
-            echo "::warning::no private log uploaded (no ITS_LOG_RECIPIENT or no state dir)"; exit 0
+          if [ -z "$RECIPIENT" ] || [ ! -d "$ITS_STATE_DIR" ] || ! command -v age >/dev/null; then
+            echo "::warning::no private log uploaded (no ITS_LOG_RECIPIENT, state dir or age)"; rm -rf "$ITS_STATE_DIR"; exit 0
           fi
-          if tar --warning=none -C "$ITS_STATE_DIR" -czf - . 2>/dev/null | age -R <(printf '%s\n' "$RECIPIENT") -o "$out"; then
-            echo "encrypted: $(stat -c %s "$out") bytes"
+          if tar -C "$ITS_STATE_DIR" -czf - . 2>/dev/null | age -R <(printf '%s\n' "$RECIPIENT") -o "$out"; then
+            echo "encrypted: $(wc -c < "$out") bytes"
           else
             rm -f "$out"; echo "::warning::encryption failed: nothing uploaded"
           fi
