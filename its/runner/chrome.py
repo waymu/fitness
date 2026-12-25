@@ -129,19 +129,33 @@ def spawn(command):
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
 
 
-def launch():
+# The probe's launch variants (`--probe cdp+gl`): `gl` WebGL on SwiftShader (a GPU-less runner has none: "WebGL1
+# blocklisted"), `sandbox` without --no-sandbox, `en` an English locale.
+VARIANTS = {
+    'gl': ('--enable-unsafe-swiftshader', '--use-angle=swiftshader'),
+    'sandbox': (),
+    'en': (),
+}
+
+
+def launch(variants=()):
     """A real, non-headless Chrome — Turnstile rejects headless, and so may /apply.
     On Linux the display is xvfb's (the workflow runs us under `xvfb-run`). Its output goes through `spawn`, set as
-    the browser's process manager's `process_creator` (pydoll 2.22's hook: Chrome() doesn't take one itself)."""
+    the browser's process manager's `process_creator` (pydoll 2.22's hook: Chrome() doesn't take one itself).
+    `variants`: the probe's (VARIANTS)."""
     from pydoll.browser.chromium.chrome import Chrome
     from pydoll.browser.managers import BrowserProcessManager
     from pydoll.browser.options import ChromiumOptions
 
     options = ChromiumOptions()
     options.headless = False
-    options.add_argument('--no-sandbox')
-    options.add_argument('--lang=ja-JP')
+    if 'sandbox' not in variants:
+        options.add_argument('--no-sandbox')
+    options.add_argument('--lang=en-US' if 'en' in variants else '--lang=ja-JP')
     options.add_argument('--window-size=1280,1600')
+    for v in variants:
+        for flag in VARIANTS.get(v, ()):
+            options.add_argument(flag)
     browser = Chrome(options=options)
     browser._browser_process_manager = BrowserProcessManager(process_creator=spawn)
     return browser
@@ -956,7 +970,8 @@ async def _leg(tab, link, values, log, tag, allow_commit, after_apply, confirm_b
 # ── the probe (its-probe.yml) ──
 
 # A trial: `watch` (no click), `legacy` (the pre-12-25 click: at once, the container's centred spot, no pointer
-# travel), `cdp` and `x11` (the solver's page load with that click).
+# travel), `cdp` and `x11` (the solver's page load with that click); `+variant` launches Chrome so (VARIANTS; `utc`:
+# Chrome's clock zone UTC, not Tokyo).
 PROBES = ('watch', 'legacy', 'cdp', 'x11')
 PROBE_TRIAL_SEC = 25
 
@@ -981,31 +996,56 @@ async def _legacy_click(tab):
     return True
 
 
-async def _probe_trial(n, how):
-    import logs
+_ENV_JS = """
+    const c = document.createElement('canvas'), gl = c.getContext('webgl');
+    const d = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    return JSON.stringify({webgl: gl ? (d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'yes') : null,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, webdriver: navigator.webdriver,
+        screen: [screen.width, screen.height], inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight],
+        cores: navigator.hardwareConcurrency, ua: navigator.userAgent});
+"""
 
-    async def on(kind, **f):
-        logs.public(f'probe_{kind}', trial=n, how=how, **f)
-        if kind == 'state':
+
+async def _probe_trial(n, spec):
+    import logs
+    kind, *variants = spec.split('+')
+    how = '_'.join([kind] + variants)
+
+    async def on(event, **f):
+        logs.public(f'probe_{event}', trial=n, how=how, **f)
+        if event == 'state':
             if widget.root is not None:
                 log('  frame:\n' + '\n'.join(outline(widget.root)))
             await evidence(tab, f'probe{n}_{how}', f.get('state') or 'state')
 
     t0 = time.monotonic()
-    async with launch() as browser:
+    async with launch(variants) as browser:
         tab = await browser.start()
         await _to_captcha(tab)
+        env = json.loads(value(await tab.execute_script(_ENV_JS)) or '{}')
+        log(f'Probe {n} ({how}) environment: {env}')
+        logs.public('probe_env', trial=n, how=how, webgl=int(bool(env.get('webgl'))), webdriver=int(bool(env.get('webdriver'))))
         widget = Widget(tab, browser)
-        legacy = how == 'legacy' and await _legacy_click(tab)
+        legacy = kind == 'legacy' and await _legacy_click(tab)
         if legacy:
             logs.public('probe_click', trial=n, how=how, at_s=0.0)
         token, code, clicks, states = await attempt(
-            tab, widget, how if how in CLICKS else 'cdp', on=on, budget=PROBE_TRIAL_SEC,
-            max_clicks=TURNSTILE_CLICKS if how in CLICKS else 0)
+            tab, widget, kind if kind in CLICKS else 'cdp', on=on, budget=PROBE_TRIAL_SEC,
+            max_clicks=TURNSTILE_CLICKS if kind in CLICKS else 0)
         logs.public('probe_trial', trial=n, how=how, outcome=code, clicks=clicks + int(bool(legacy)),
                     secs=round(time.monotonic() - t0, 1))
         log(f'Probe {n} ({how}): {code}, states {">".join(states) or "-"}' + (f', token {len(token)} chars' if token else ''))
         await evidence(tab, f'probe{n}_{how}', 'end')
+
+
+def probe_specs(args):
+    """The trials asked for: `kind[+variant…]` (PROBES, VARIANTS, `utc`), comma- or space-separated; others dropped."""
+    out = []
+    for spec in (s for a in args for s in a.split(',')):
+        kind, *variants = spec.strip().split('+')
+        if kind in PROBES and all(v in VARIANTS or v == 'utc' for v in variants):
+            out.append('+'.join([kind] + variants))
+    return out
 
 
 def probe(plan):
@@ -1016,20 +1056,28 @@ def probe(plan):
     from config import STATE_DIR
     logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
     logs.public('probe_start', n=len(plan), how=click_method())
-    for n, how in enumerate(plan, 1):
+    for n, spec in enumerate(plan, 1):
+        tz = os.environ.get('TZ')
+        if 'utc' in spec.split('+'):
+            os.environ['TZ'] = 'UTC'            # Chrome's own clock zone (it reads TZ at start)
         try:
-            asyncio.run(asyncio.wait_for(_probe_trial(n, how), PROBE_TRIAL_SEC + 60))
+            asyncio.run(asyncio.wait_for(_probe_trial(n, spec), PROBE_TRIAL_SEC + 60))
         except Exception as e:
-            log(f'Probe {n} ({how}) failed: {e!r}')
-            logs.public('probe_trial', trial=n, how=how, outcome='timeout' if isinstance(e, asyncio.TimeoutError)
-                        else chrome_cls(e))
+            log(f'Probe {n} ({spec}) failed: {e!r}')
+            logs.public('probe_trial', trial=n, how=spec.replace('+', '_'),
+                        outcome='timeout' if isinstance(e, asyncio.TimeoutError) else chrome_cls(e))
+        finally:
+            if tz is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = tz
         with hold():
             _kill_stray_chrome()
 
 
 if __name__ == '__main__':
     if '--probe' in sys.argv:
-        kinds = [k for a in sys.argv[sys.argv.index('--probe') + 1:] for k in a.split(',') if k in PROBES]
-        probe(kinds or ['watch', 'legacy', 'cdp', 'x11', 'x11', 'cdp', 'legacy', 'watch'])
+        probe(probe_specs(sys.argv[sys.argv.index('--probe') + 1:])
+              or ['watch', 'legacy', 'cdp', 'x11', 'x11', 'cdp', 'legacy', 'watch'])
     else:
         asyncio.run(get_calendar_url())

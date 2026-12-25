@@ -120,8 +120,14 @@ Measured on Actions (pydoll, real Google Chrome):
   (pierce) and box models: no script runs in Cloudflare's frame. `runner/turnstile-widget.json` is that markup.
 - **Click the checkbox only once it is drawn, where its frame draws it**: the click lands at the square in the frame's
   box from the page's DOM, ~1 s after it appears; a drawn 失敗 / 期限切れ reloads at once. Each page load's outcome is a
-  code (runner/README.md "Outcome codes"); `gh workflow run its-probe.yml --ref main` runs trials (`watch`, `legacy`,
-  `cdp`, `x11`) and logs each one's states.
+  code (runner/README.md "Outcome codes"); `gh workflow run its-probe.yml --ref main [-f trials=cdp+gl,x11]` runs
+  trials (`watch`, `legacy`, `cdp`, `x11`, each `+gl`, `+sandbox`, `+utc`, `+en`: chrome.py PROBES, VARIANTS) and logs
+  each one's states.
+- **From 2026-12-18 18:44 UTC Cloudflare refuses the runner's verification** (probe 51714908972, 8 trials): the
+  checkbox is drawn at once and never passes by itself (25 s); any click (the old one at once at the old spot, a CDP
+  pointer path, a real X pointer) turns it to 検証中, then 検証に失敗しました 0.6–0.7 s later, and Turnstile then redraws a
+  fresh checkbox (what the old evidence showed after 30 s). Until then the same click gave a token in 2–3 s (374 of 374
+  solves, 12-11..12-18). Same Chrome, image, page, sitekey and helper: the change is Cloudflare's verdict on the client.
 - **Headed Chrome under xvfb passes on ubuntu runners** (with `fonts-noto-cjk`, `--no-sandbox --lang=ja-JP`): 5/5,
   ~19–90 s. curl with the minted `s=` then reads the calendar. **`s=` lives ~60 min** (minted 03:12 JST 12-19, refused
   04:12).

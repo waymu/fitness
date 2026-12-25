@@ -1959,6 +1959,14 @@ def test_turnstile_click_method():
           and all(abs(a[0] - b[0]) < 40 for a, b in zip(path, path[1:])), str(path[:3]))
 
 
+def test_turnstile_probe_specs():
+    """its-probe.yml's input reaches chrome.py's argv: only known trials and launch variants pass."""
+    import chrome
+    got = chrome.probe_specs(['cdp+gl, x11+gl+sandbox', 'watch+utc,legacy', 'bogus', 'cdp+evil', 'cdp;id', '$(id)'])
+    check('probe: known kinds and variants only', got == ['cdp+gl', 'x11+gl+sandbox', 'watch+utc', 'legacy'], str(got))
+    check('probe: an empty input asks for the default plan', chrome.probe_specs(['']) == [])
+
+
 def test_turnstile_public_lines():
     import logs
     line, dropped = logs.format_public('solve', {'ok': 0, 'secs': 61.24, 'cls': 'looped', 'clicks': 4, 'tries': 3})
