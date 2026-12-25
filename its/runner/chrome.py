@@ -1114,8 +1114,11 @@ def probe_session():
     url = asyncio.run(get_calendar_url())
     logs.public('probe_session', ok=int(bool(url)), secs=last_solve['secs'], cls=last_solve['cls'], clicks=last_solve['clicks'])
     if url:
+        ua = ''
+        with contextlib.suppress(OSError):
+            ua = open(USER_AGENT_CACHE).read().strip()
         nonce = os.urandom(16)
-        body, tag = _seal(_handover_key(), nonce, url.encode())
+        body, tag = _seal(_handover_key(), nonce, f'{url}\n{ua}'.encode())
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write(f'session={(nonce + tag + body).hex()}\n')
 
@@ -1136,13 +1139,20 @@ def probe_reuse(sealed):
     if not hmac.compare_digest(tag, _seal(key, nonce, url)[1]):
         logs.public('probe_reuse', outcome='bad_seal')
         return
+    url, _, ua = url.decode().partition('\n')
+    if ua:   # the solving Chrome's UA, as the runner's curl replays it (USER_AGENT_CACHE)
+        with open(USER_AGENT_CACHE, 'w') as f:
+            f.write(ua + '\n')
     with open(CALENDAR_URL_CACHE, 'w') as f:
-        f.write(url.decode() + '\n')
+        f.write(url + '\n')
+    with bh.session_jar('reuse') as (jar, c):
+        status, _body, loc = c('GET', url, retry=False)
     _, check = main.check_cached_url()
     first = (date.today().replace(day=1) + timedelta(days=40)).replace(day=1).isoformat()
     with bh.session_jar('reuse') as (jar, c):
-        opened, _auth, _s = bh._open_calendar_session(c, jar, url.decode(), first, '[reuse]', 'reuse', check_availability=False)
-    logs.public('probe_reuse', ok=int(bool(check)), outcome=opened)
+        opened, _auth, _s = bh._open_calendar_session(c, jar, url, first, '[reuse]', 'reuse', check_availability=False)
+    logs.public('probe_reuse', ok=int(bool(check)), outcome=opened, status=status,
+                why='session_dead' if bh._is_session_dead(status, loc) else 'ua' if ua else 'no_ua')
 
 
 if __name__ == '__main__':
