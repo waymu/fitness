@@ -2,9 +2,9 @@
 // hold. The page's settings go through the contract's own parseSettingsInput. Each answers the value or an error code
 // (logged by the Worker, answered as 400).
 import {
-  BOOKING_KINDS, EVENT_KINDS, HOSTS, ID_RE, LIMITS, MAX_SITE_NAME, PHASES, PUSH_LANGS, PUSH_MAX_ENDPOINT, SCANS_PER_REPORT, isDate, isId, isName,
+  BOOKING_KINDS, EVENT_KINDS, HOSTS, ID_RE, LIMITS, MAX_SITE_NAME, PHASES, PUSH_LANGS, PUSH_MAX_ENDPOINT, SCANS_PER_REPORT, SESSION_MAX, isDate, isId, isName,
   type BookingInput, type ClaimInput, type EventInput, type Host, type LastError, type Phase, type PushEndpointInput, type PushLang,
-  type PushSubscribeInput, type RunInput, type RunnerReport, type ScanEntry,
+  type PushSubscribeInput, type RunInput, type RunnerReport, type ScanEntry, type SessionInput,
 } from '../../../app/src/lib/its/contract.ts';
 import { isRec } from '../../../app/src/lib/contract/guards.ts';
 
@@ -102,6 +102,18 @@ export function parseReport(x: unknown): Parsed<RunnerReport> {
       events: events as EventInput[], seen: x.seen as string[],
     },
   };
+}
+
+/** The solver's session: a calendar URL on the site (https, calendar_select, an s= token), a printable UA, a cookie
+ *  jar (text, tab-separated lines): its size and characters only, never its contents logged. */
+const SESSION_URL = /^https:\/\/as\.its-kenpo\.or\.jp\/calendar_apply\/calendar_select\?s=[A-Za-z0-9%=._~-]+$/;
+export function parseSession(x: unknown): Parsed<SessionInput> {
+  if (!isRec(x) || !isId(x.runId)) return { ok: false, error: 'bad_session' };
+  const { url, ua, jar } = x;
+  if (typeof url !== 'string' || url.length > SESSION_MAX.url || !SESSION_URL.test(url)) return { ok: false, error: 'bad_session_url' };
+  if (typeof ua !== 'string' || ua.length > SESSION_MAX.ua || !/^[\x20-\x7e]*$/.test(ua)) return { ok: false, error: 'bad_session_ua' };
+  if (typeof jar !== 'string' || jar.length > SESSION_MAX.jar || !/^[\x09\x0a\x0d\x20-\x7e]*$/.test(jar)) return { ok: false, error: 'bad_session_jar' };
+  return { ok: true, value: { runId: x.runId, url, ua, jar } };
 }
 
 /** The page's push bodies: their shapes (the endpoint's allow-list and the key's curve are the object's: bot.ts). */

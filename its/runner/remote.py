@@ -801,6 +801,36 @@ class Remote:
 PREFLIGHT_SKIP = ('paused', 'mode_off', 'no_dates')
 
 
+# contract.ts SESSION_MAX (test_remote's parity reads it).
+SESSION_MAX = {'url': 400, 'ua': 300, 'jar': 8192}
+
+
+def parse_session_reply(x):
+    """GET /runner/session's answer held to its shape (contract.ts SessionReply), else None."""
+    if not isinstance(x, dict) or not isinstance(x.get('want'), bool) or not isinstance(x.get('stop'), bool):
+        return None
+    s = x.get('session')
+    if s is not None:
+        if not isinstance(s, dict) or not all(isinstance(s.get(k), str) for k in ('url', 'ua', 'jar')) \
+                or not _is_int(s.get('at')):
+            return None
+        s = {k: s[k] for k in ('url', 'ua', 'jar', 'at')}
+    return {'session': s, 'want': x['want'], 'stop': x['stop']}
+
+
+def get_session(client, run_id=None):
+    """The latest session the solver left, whether the runner wants one, whether the solver should stop; None when the
+    Worker didn't answer it."""
+    status, obj = client.call('GET', '/runner/session' + (f'?runId={run_id}' if run_id else ''))
+    return parse_session_reply(obj) if status == 200 else None
+
+
+def put_session(client, run_id, url, ua, jar):
+    """A minted session for the runner (POST /runner/session): True when the Worker kept it."""
+    status, _ = client.call('POST', '/runner/session', {'runId': run_id, 'url': url, 'ua': ua, 'jar': jar})
+    return status == 200
+
+
 def preflight(client):
     """GET /runner/config without a run id (no claim): `(status, reason, run)`. `reason` is a code ('none' when not
     stopped; 'bad_answer'/'unreachable' when there is no RunnerConfig), `run` whether the job should go on."""

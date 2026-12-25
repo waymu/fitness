@@ -11,7 +11,9 @@
 # is the its-bot Worker's watchdog (its/README.md "Watchdog"): it dispatches when no runner reports. The schedule ticks
 # every 30 min, so most ticks find a run in progress: the gate job ends those at once (no pending run for the next tick
 # to cancel), except the tick in the last 30 min of a run, which queues the next run to start the moment this one ends.
-# A dispatch (開始's, the handoff's, the watchdog's) always queues: one pending run at most, never two running.
+# A dispatch (開始's, the handoff's, the watchdog's) always queues: one pending run at most, never two running. The
+# Turnstile is solved by the solver job on Windows beside the run job (Cloudflare refuses this Linux Chrome since
+# 2026-12-18: its/SITE.md §6); its sessions reach the runner through the Worker.
 name: ITS runner
 
 on:
@@ -115,6 +117,8 @@ jobs:
         timeout-minutes: 345
         working-directory: its/runner
         env:
+          # the sessions come from the solver job (Windows) through the Worker: this Chrome is refused (SITE.md §6)
+          ITS_SOLVE: remote
           START: ${{ steps.pre.outputs.start }}
           ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
           ITS_IMAP_USER: ${{ secrets.ITS_IMAP_USER }}
@@ -178,6 +182,52 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           compression-level: 0
+
+  # The run job's Turnstile, on Windows (its/runner/solver.py): Cloudflare refuses the Linux runner's Chrome since
+  # 2026-12-18 and passes Windows' (its/SITE.md §6), and a session works from the run job's address with its cookies. It
+  # mints sessions when the runner asks and ahead of their expiry and leaves them at the Worker (POST /runner/session);
+  # no hold, no lease, nothing to hand off. It ends with the run (the Worker's stop: the run ended or lost its lease, the
+  # bot stopped) or at the run's last hold plus the drain. One at a time: a successor's solver waits for this one's end.
+  solver:
+    needs: gate
+    if: needs.gate.outputs.go == '1'
+    runs-on: windows-latest
+    timeout-minutes: 350
+    concurrency:
+      group: its-solver
+      cancel-in-progress: false
+    environment: its
+    defaults:
+      run:
+        shell: bash
+    env:
+      TZ: Asia/Tokyo
+      PYTHONUTF8: '1'   # Windows' console and files default to cp1252: the log's Japanese would raise
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: its/runner
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # (requirements.txt pins every wheel's hash, win_amd64's too)
+      - name: Install pydoll (hashed)
+        run: |
+          python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
+            -r its/runner/requirements.txt
+
+      # Its private log (the session's URL in it) stays on the job; the public log gets codes and numbers.
+      - name: Solve
+        timeout-minutes: 345
+        working-directory: its/runner
+        env:
+          ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
+        run: |
+          deadline=$(( $(date +%s) + (ITS_RUN_MIN + 15) * 60 ))
+          ITS_STATE_DIR="$RUNNER_TEMP/its-state" exec python solver.py "$deadline"
 
   # The successor, dispatched as this run ends: its run job waits in the concurrency group until this one's has ended
   # (never two runners), then starts. GITHUB_TOKEN's workflow_dispatch does start a run; the write permission on

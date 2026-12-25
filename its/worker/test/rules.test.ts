@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import example from '../../contract-example.json';
 import {
-  DEFAULT_SETTINGS, LATE_AFTER_SEC, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC,
+  DEFAULT_SETTINGS, LATE_AFTER_SEC, SESSION_FRESH_SEC, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC,
   type BookingEntry, type ItsEvent, type ItsSettings, type RunnerReport,
 } from '../../../app/src/lib/its/contract.ts';
-import { CONFIRM_GRACE_MS, runnerOf, verdictOf, type ItsRecord, type Mode, type RunnerRecord } from '../src/rules.ts';
+import { CONFIRM_GRACE_MS, runnerOf, sessionReply, verdictOf, type ItsRecord, type Mode, type RunnerRecord } from '../src/rules.ts';
 import { MIN, NOW } from './fakeBot.ts';
 
 const HOUR = 60 * MIN;
@@ -19,7 +19,7 @@ const entry = (kind: BookingEntry['kind'], at: number, x: Partial<BookingEntry> 
 
 /** A healthy record: running, reported 10 s ago; with changes. */
 function rec(x: Partial<ItsRecord> = {}): ItsRecord {
-  return { settings, bookings: [], runner: runner(), lease: null, dispatch: null, control: null, events: { routine: [], important: [] }, seen: {}, acks: [], preflight: null, scanned: [], minutes: [], subs: [], pushq: [], pushlog: { lastSentAt: null, lastOutcome: null, done: [] }, watch: null, restarts: null, gh: {}, ...x };
+  return { settings, bookings: [], runner: runner(), lease: null, dispatch: null, control: null, events: { routine: [], important: [] }, seen: {}, acks: [], preflight: null, scanned: [], minutes: [], subs: [], pushq: [], pushlog: { lastSentAt: null, lastOutcome: null, done: [] }, watch: null, restarts: null, gh: {}, session: null, ...x };
 }
 const verdict = (r: ItsRecord, mode: Mode = 'on', now = NOW) => verdictOf(r, mode, now);
 
@@ -224,5 +224,36 @@ describe('runnerOf: the stall’s stamps (scanProgressAt / solveProgressAt)', ()
     // a record from before the stamps starts them now
     const { scanProgressAt: _a, solveProgressAt: _b, ...old } = prev;
     expect(runnerOf(rep(), NOW, old as RunnerRecord)).toMatchObject({ scanProgressAt: NOW, solveProgressAt: NOW });
+  });
+});
+
+describe('sessionReply: the solver’s want and stop', () => {
+  const RUN = (reported as { runId: string }).runId;
+  const session = (at: number) => ({ runId: RUN, url: 'https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=x', ua: 'UA', jar: '', at });
+  const lease = (holder: string, until = NOW + 60_000) => ({ holder, host: 'actions' as const, until });
+  const reply = (x: Partial<ItsRecord> = {}, runId: string | null = RUN, mode: Mode = 'on') => sessionReply(rec(x), mode, runId, NOW);
+
+  it('wants one while the runner reports solving and none came in SESSION_FRESH_SEC', () => {
+    const solving = runner({ phase: 'solving', lastSeen: NOW - 20_000 });
+    expect(reply({ runner: solving, lease: lease(RUN) })).toMatchObject({ session: null, want: true, stop: false });
+    expect(reply({ runner: solving, lease: lease(RUN), session: session(NOW - 10_000) }).want).toBe(false);   // on its way
+    expect(reply({ runner: solving, lease: lease(RUN), session: session(NOW - SESSION_FRESH_SEC * 1000) }).want).toBe(true);
+    expect(reply({ runner: runner({ phase: 'scanning' }), lease: lease(RUN) }).want).toBe(false);
+    expect(reply({ runner: runner({ phase: 'solving', lastSeen: NOW - 5 * MIN }) }).want).toBe(false);   // a silent runner asks nothing
+  });
+
+  it('answers the session without its run id', () => {
+    expect(reply({ session: session(NOW - MIN) }).session).toEqual({ url: session(0).url, ua: 'UA', jar: '', at: NOW - MIN });
+  });
+
+  it('stops for a bot not to run, a run that ended, or one that lost the lease; not before its run first reports', () => {
+    expect(reply({ lease: lease(RUN) }).stop).toBe(false);
+    expect(reply({ lease: lease(RUN) }, RUN, 'off').stop).toBe(true);
+    expect(reply({ lease: lease(RUN), settings: { ...settings, paused: true } }).stop).toBe(true);
+    expect(reply({ lease: lease('next-1') }).stop).toBe(true);                       // a newer run holds it
+    expect(reply({ lease: null }).stop).toBe(true);                                  // this run reported, then released it
+    expect(reply({ lease: lease(RUN, NOW - 1) }).stop).toBe(true);                   // or let it lapse
+    expect(reply({ runner: runner({ runId: 'prev-1' }), lease: null }).stop).toBe(false);   // ours hasn't claimed yet
+    expect(reply({ lease: null }, null).stop).toBe(false);                           // no run named: the bot alone
   });
 });

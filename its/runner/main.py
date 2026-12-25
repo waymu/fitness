@@ -29,6 +29,7 @@ The preflight is check_env.py.
 """
 import argparse
 import asyncio
+import functools
 import os
 import re
 import signal
@@ -102,9 +103,10 @@ def check_cached_url():
     if not url:
         return None, False
     try:
+        jar = book_hotels.CALENDAR_COOKIES   # read only (-b without -c): the solving Chrome's cookies
         r = subprocess.run(
             ['curl', '-s', '-o', os.devnull, '-w', '%{http_code}', '--max-time', '10']
-            + book_hotels.header_args() + [url],
+            + (['-b', jar] if os.path.exists(jar) else []) + book_hotels.header_args() + [url],
             capture_output=True, text=True, timeout=30,
         )
         status = r.stdout.strip()
@@ -123,13 +125,62 @@ def check_cached_url():
     return None, False
 
 
-def url_monitor(stop_event=None):
+# A session from the solver (ITS_SOLVE=remote): how long a solve waits for one (the Worker's `want`, a Windows solve's
+# ~25-60 s, the polls), and how often it asks.
+SESSION_WAIT_SEC = 240
+SESSION_POLL_SEC = 5
+
+
+def _local_solve(_stop_event):
+    return asyncio.run(chrome.get_calendar_url())
+
+
+def _write_session(s):
+    """A solver's session as chrome.py's own solve leaves it: the cookies, the UA, then the URL (a scanner that reads the
+    new URL finds its cookies)."""
+    def put(path, text):
+        with open(path + '.tmp', 'w') as f:
+            f.write(text)
+        os.replace(path + '.tmp', path)
+    put(book_hotels.CALENDAR_COOKIES, s['jar'])
+    ua = (s['ua'].splitlines() or [''])[0].strip()
+    if ua and 'Headless' not in ua:
+        put(book_hotels.USER_AGENT_CACHE, ua + '\n')
+    put(book_hotels.CALENDAR_URL_CACHE, s['url'] + '\n')
+
+
+def take_session(client, run_id, stop_event, wait=SESSION_WAIT_SEC, poll=SESSION_POLL_SEC, clock=time.monotonic):
+    """The URL monitor's solve with ITS_SOLVE=remote (its-runner.yml's Windows `solver` job: Turnstile refuses this
+    Linux Chrome since 2026-12-18): the latest session the solver left at the Worker, when it isn't the URL in hand,
+    asked every `poll` s for up to `wait` while this run reports `solving` (the solver's `want`); written as a local
+    solve writes its own. The URL, or None with chrome.last_solve's cls `no_session` (`worker`: never answered)."""
+    t0 = clock()
+    have = book_hotels._read_cached_url()
+    answered = False
+    chrome.last_solve.update(secs=None, spot=None, cls=None, tries=0, clicks=0, state=None)
+    while True:
+        reply = remote.get_session(client, run_id)
+        answered = answered or reply is not None
+        s = reply and reply['session']
+        if s and s['url'] != have:
+            _write_session(s)
+            chrome.last_solve.update(secs=round(clock() - t0, 1), tries=1)
+            log(f"{G}Session from the solver ({len(s['jar'].splitlines()) - 1} cookies){X}")
+            return s['url']
+        if clock() - t0 >= wait or stop_event.is_set():
+            chrome.last_solve.update(secs=round(clock() - t0, 1), cls='no_session' if answered else 'worker')
+            return None
+        stop_event.wait(poll)
+
+
+def url_monitor(stop_event=None, solve=None):
     """Monitor the calendar URL cache and solve the CAPTCHA when needed. Runs until
     `stop_event` (forever without one), re-solving proactively every URL_REFRESH_INTERVAL
     even when the URL still works; the solve is synchronous, which is what blocks a second
     one without a lock. Each solve is reported (`solving`, then `solve` with its seconds
-    and spot)."""
+    and spot). `solve(stop_event)`: the URL or None, chrome.last_solve saying how (Chrome here, or `take_session`)."""
     stop_event = stop_event or threading.Event()
+    solve = solve or _local_solve
     last_solve = time.time()
     while not stop_event.is_set():
         try:
@@ -156,7 +207,7 @@ def url_monitor(stop_event=None):
 
             book_hotels.notify('solving')
             try:
-                new_url = asyncio.run(chrome.get_calendar_url())
+                new_url = solve(stop_event)
                 info = chrome.last_solve
                 if new_url:
                     last_solve = time.time()
@@ -611,7 +662,11 @@ def run_remote(deadline=None, clock=time.time, wait=None):
     if orphans:
         log(f"{Y}HUMAN NEEDED: {orphans} hold(s) this run took before its restart, with no outcome{X}")
 
-    sup = Supervisor()
+    # ITS_SOLVE=remote (its-runner.yml): the sessions come from the Windows solver job through the Worker
+    remote_solve = env.get('ITS_SOLVE') == 'remote'
+    sup = Supervisor(url_target=functools.partial(
+        url_monitor, solve=lambda stop: take_session(rem.client, run_id, stop)) if remote_solve else None)
+    logs.public('solve_source', how='remote' if remote_solve else 'chrome')
     run = RemoteRun(rem, sup, deadline, clock, reported_file=REPORTED_FILE if on_actions else None)
     if threading.current_thread() is threading.main_thread():
         run.raise_on_signal = True

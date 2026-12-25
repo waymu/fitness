@@ -22,6 +22,7 @@ python3 check_env.py                          # preflight: .env, IMAP, the confi
 python3 remote.py preflight                   # the workflow's first step: GET /runner/config, run=0|1
 python3 chrome.py                             # solve only; writes the s= cache
 python3 chrome.py --probe [watch,legacy,cdp,x11]   # Turnstile trials (its-probe.yml): codes on stdout
+python solver.py <deadline>                   # the solver job (Windows): sessions to the Worker for the runner
 cd its/runner && python3 test_its.py && python3 test_remote.py   # tests (a substring selects, -v logs)
 ```
 
@@ -40,6 +41,7 @@ Stdlib + curl; `chrome.py` needs `pydoll-python` (requirements.txt, imported laz
 | `chrome.py` | The one Chrome: Turnstile solve (the widget read through CDP, the probe) and the filing leg |
 | `remote.py` | Worker client: claim, reports, bookings queue, the lease fence |
 | `restart.py` | The Run step's wrapper: crash restarts, same deadline and run id (../README.md "Watchdog") |
+| `solver.py` | The solver job (Windows): chrome.py's solve when the runner asks and ahead of expiry, each session to the Worker |
 | `logs.py` | The private log (fd 1/2) and the allowlisted public line |
 
 A booking thread takes the hold and enqueues it; one confirm worker drains the queue (no shared `c=` link). The URL
@@ -86,7 +88,10 @@ age-encrypted to `ITS_LOG_RECIPIENT` and uploaded (14 days): `scripts/fetch-logs
 ## The workflow (its-runner.yml)
 
 Starts: the previous run's `handoff` job, 開始, the watchdog, and the `7,37 * * * *` schedule (../README.md
-"Watchdog"). The `gate` job ends a scheduled tick while another run younger than `ITS_SKIP_YOUNGER_MIN` (290) is in
+"Watchdog"). Beside the run job, the `solver` job (Windows, concurrency `its-solver`) mints the sessions: the runner
+(`ITS_SOLVE=remote`) asks for one by reporting `solving` and takes it from `GET /runner/session` (main.py
+`take_session`: no session in SESSION_WAIT_SEC is a failed solve, `no_session`); every session start seeds its curl jar
+with the solving Chrome's cookies (`CALENDAR_COOKIES`: the calendar wants them beside `s=`). The `gate` job ends a scheduled tick while another run younger than `ITS_SKIP_YOUNGER_MIN` (290) is in
 progress. The `run` job (concurrency `its-runner`): preflight, install, `main.py --remote --deadline START +
 ITS_RUN_MIN` (320 min) under `restart.py`, drain ≤ 15 min, inside the step's 345 and the job's 350 (test_remote
 checks the nesting). The alert (its-health.yml): ../README.md "Investigating".

@@ -132,6 +132,20 @@ export type Host = 'actions' | 'local';
 export const HOSTS: readonly Host[] = ['actions', 'local'];
 /** @public (its/worker) */
 export interface ClaimInput { runId: string; host: Host }
+
+/** `POST /runner/session` (the runner token): a session the Windows solver minted for the Linux runner
+ *  (its/runner/solver.py; Turnstile refuses the Linux runner's Chrome since 2026-12-18, a session works from another
+ *  address with its cookies): the calendar URL, the UA that solved, the site's cookies as a Netscape jar. The Worker
+ *  keeps the latest only, never in the status. @public (its/worker) */
+export interface SessionInput { runId: string; url: string; ua: string; jar: string }
+/** `GET /runner/session?runId=` (the runner token): the latest session (`at`: the Worker's receive time) or null;
+ *  `want`: the runner reports `solving` and no session came in SESSION_FRESH_SEC; `stop`: the solver ends (the bot
+ *  isn't to run, or the run `runId` ended or lost its lease to another). @public (its/worker) */
+export interface SessionReply { session: (Omit<SessionInput, 'runId'> & { at: number }) | null; want: boolean; stop: boolean }
+/** @public (its/worker) */
+export const SESSION_MAX = { url: 400, ua: 300, jar: 8192 } as const;
+/** A session younger than this answers a `solving` runner already (it is on its way to the runner). @public (its/worker) */
+export const SESSION_FRESH_SEC = 90;
 /** @public (its/worker) */
 export type ClaimReply = { ok: true; lease: Lease; config: RunnerConfig } | { ok: false; lease: Lease };
 

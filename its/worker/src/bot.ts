@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS, LEASE_SEC, PUSH_HOSTS, PUSH_TEST_EVERY_SEC,
   type BookingInput, type ClaimInput, type ClaimReply, type ItsEvent, type ItsPushStatus, type ItsSettingsInput, type ItsStatus, type Member, type Person,
   type PushEndpointInput, type PushOutcome, type PushReply, type PushSubscribeInput, type RunInput, type RunnerConfig, type RunnerReport,
+  type SessionInput, type SessionReply,
 } from '../../../app/src/lib/its/contract.ts';
 import { localDateAt } from '../../../app/src/lib/contract/tokyo.ts';
 import { cancelRun, dispatchDue, dispatchRun, flakeSlot, tickDue, unfinishedRun, webkitSlot, type Posted } from './dispatch.ts';
@@ -20,11 +21,11 @@ import {
 import {
   addBookings, addEvents, addMinutes, addRestarts, restartsToday, RESTART_DAY_CAP, addOwnEvent, addSeen, claimLease, freshScans, healthOf, leaseTaken, liveSettings, runnerConfig, runnerOf, statusOf,
   counted, dayCount, heardAt, watchAlert, watchAt, watchOf, WATCH_FAST_MS, WATCH_QUIET_MS, type ItsRecord,
-  bookerActive, noteDispatch, type ItsHealthOut,
+  bookerActive, noteDispatch, sessionReply, type ItsHealthOut,
 } from './rules.ts';
 import { pushRequest } from './webpush.ts';
 
-const KEYS = ['settings', 'bookings', 'dispatch', 'control', 'events', 'seen', 'acks', 'preflight', 'subs', 'pushq', 'pushlog', 'watch', 'restarts', 'gh'] as const satisfies readonly (keyof ItsRecord)[];
+const KEYS = ['settings', 'bookings', 'dispatch', 'control', 'events', 'seen', 'acks', 'preflight', 'subs', 'pushq', 'pushlog', 'watch', 'restarts', 'gh', 'session'] as const satisfies readonly (keyof ItsRecord)[];
 
 /** A second 開始 this soon after a dispatch that no report has followed yet sends nothing (one run is on its way; the
  *  dispatch is recorded before GitHub is asked, so a double tap while it's asked is one too), unless a 停止 came after
@@ -36,6 +37,7 @@ const RUNNING = new Set(['starting', 'solving', 'scanning']);
 const empty = (): ItsRecord => ({
   settings: { ...DEFAULT_SETTINGS }, bookings: [], runner: null, lease: null, dispatch: null, control: null,
   events: { routine: [], important: [] }, seen: {}, acks: [], preflight: null, scanned: [], minutes: [], subs: [], pushq: [], pushlog: emptyPushLog(), watch: null, restarts: null, gh: {},
+  session: null,
 });
 
 /** The day's counts (the relay's 03:00 backup line reads them: GET /its/status?day=1's X-Bot-Day header): today's and
@@ -381,6 +383,19 @@ export class ItsBot extends DurableObject<Env> {
     }
     await this.arm(now);
     return { ok: true, lease, config: runnerConfig(this.rec, this.mode, input.runId, now) };
+  }
+
+  /** The solver's session for the runner (one put; the latest only). Logged without its contents. */
+  async putSession(input: SessionInput): Promise<SessionReply> {
+    const now = Date.now();
+    await this.save({ session: { ...input, at: now } });
+    console.log(`its session put run=${input.runId}`);
+    return sessionReply(this.rec, this.mode, input.runId, now);
+  }
+
+  /** The solver's poll and the runner's take: the latest session, whether the runner wants one, whether to stop. */
+  async session(runId: string | null): Promise<SessionReply> {
+    return sessionReply(this.rec, this.mode, runId, Date.now());
   }
 
   /** A run's config read; without a runId, a run's preflight (deciding whether to start): stamped `preflight`. */

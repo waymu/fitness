@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, date, timedelta, timezone
 
 from config import (
-    CALENDAR_URL_CACHE, EMAIL, NUM_GUESTS, TARGET_DATES,
+    CALENDAR_COOKIES, CALENDAR_URL_CACHE, EMAIL, NUM_GUESTS, TARGET_DATES,
     HOLDS_FILE, RETRY_DELAY, CURL_MAX_ATTEMPTS, SKIP_HOTELS,
     DEBUG_DIR, USER_AGENT_CACHE, BROWSER_HEADERS, ACCEPT, ACCEPT_LANGUAGE,
     FALLBACK_USER_AGENT, PRIORITY_HOTELS,
@@ -219,8 +219,8 @@ def session_jar(prefix):
     """Yield `(cookie_file, c)` — a private cookie jar and a `curl` bound to it.
 
     One jar per thread, never shared: all five Rails/ALB cookies must survive a whole
-    chain (its/SITE.md §4). The jar is handed back too, because a scanner truncates
-    it after a failure to force a fresh session.
+    chain (its/SITE.md §4). The jar is handed back too, because a scanner re-seeds it (seed_jar) after a failure
+    or a new URL to force a fresh session.
     """
     fd, path = tempfile.mkstemp(suffix='.txt', prefix=prefix)
     os.close(fd)
@@ -231,6 +231,21 @@ def session_jar(prefix):
             os.unlink(path)
         except OSError:
             pass
+
+
+def seed_jar(cookie_file):
+    """A session's jar, started from the solving Chrome's cookies (CALENDAR_COOKIES: the calendar wants the browser's
+    session cookie beside s=), empty when there are none. Never raises (a scanner's loop has no except around it)."""
+    try:
+        with open(CALENDAR_COOKIES) as f:
+            cookies = f.read()
+    except OSError:
+        cookies = ''
+    try:
+        with open(cookie_file, 'w') as f:
+            f.write(cookies)
+    except OSError as e:
+        log(f"{R}could not seed the cookie jar: {e!r}{X}")
 
 
 def _read_cached_url():
@@ -931,7 +946,7 @@ def _open_calendar_session(c, cookie_file, url, target_date, tag, label,
       'unavailable'  \u2014 the date is genuinely not open for application
       'failed'       \u2014 a response that repeating will not fix
     """
-    open(cookie_file, 'w').close()  # fresh cookie jar
+    seed_jar(cookie_file)  # a fresh jar: the solving Chrome's cookies only
 
     s, body, loc = c('GET', url)
     if s != 200:
@@ -1236,7 +1251,7 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
                 # Only after a failure: truncating every cycle asked for a brand-new
                 # session ~4,300 times a day, discarding a working one each time.
                 if _is_session_dead(st, lc) or _is_retryable(st):
-                    open(cookie_file, 'w').close()
+                    seed_jar(cookie_file)
                 log(f"{tag} {Y}[{attempt}] URL returned {st}, waiting...{X}")
                 cls = error_class(st, lc, bd)
                 notify('fail', step='calendar_get', status=st, cls=cls)
@@ -1285,8 +1300,9 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
                     continue
 
                 if url != tokens_url:
-                    # A re-solved CAPTCHA means a new token and a new session.
+                    # A re-solved CAPTCHA means a new token and a new session: its cookies too.
                     tokens, tokens_url = None, url
+                    seed_jar(cookie_file)
 
                 s_nav = 0
                 body_nav = ''
@@ -1302,7 +1318,7 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
                         reuse_failures += 1
                         log(f"{tag} {Y}[{attempt}] cached session rejected "
                             f"({s_nav}), re-minting{X}")
-                        open(cookie_file, 'w').close()
+                        seed_jar(cookie_file)
                         tokens = None
                         if reuse_failures >= max(1, SCAN_REUSE_MAX_FAILURES):
                             reuse = False
@@ -1322,7 +1338,7 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
                     # "no dates available" forever while the URL monitor's plain GET
                     # still returns 200, so no re-solve ever fires.
                     log(f"{tag} {Y}[{attempt}] month nav returned {s_nav}, waiting...{X}")
-                    open(cookie_file, 'w').close()
+                    seed_jar(cookie_file)
                     tokens = None
                     _dump_debug(label, 'calendar_select', s_nav, body_nav)
                     notify('scan', ok=False, code=error_class(s_nav, None, body_nav), ms=nav_ms[0])

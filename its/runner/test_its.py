@@ -62,6 +62,10 @@ NIKKO = '日光千姫物語'
 SKIPME = '和倉温泉 あえの風'          # half-width space, as in SKIP_HOTELS
 SKIPME_FULLWIDTH = '和倉温泉　あえの風'  # what the site may actually send
 
+# The verified session cookie the fake's calendar wants, and the jar the "solving Chrome" left (Env writes it).
+FAKE_COOKIE = 'its_verified=1'
+FAKE_JAR = '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/\tFALSE\t0\tits_verified\t1\n'
+
 # A fail_once entry meaning "close the connection without answering", as opposed
 # to an HTTP status. Distinct from 0, which the queue uses for "serve normally".
 HANGUP = 'hangup'
@@ -103,6 +107,9 @@ class FakeITS:
         self.browser_result = ('confirmed', '12345678')
         self.received = []            # raw request headers, for the curl tests
         self.hooks = {}               # 'METHOD /path-prefix' -> callable, run as that request arrives (mid-chain edits)
+        # As the site since 2026-12: a calendar GET is answered only beside the browser's verified session cookie (the
+        # solving Chrome's, CALENDAR_COOKIES); without it, a 302 back to the captcha page.
+        self.require_cookie = True
         self.posts = []               # (path, form) of every POST
 
     def nav_was_cached(self):
@@ -429,6 +436,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, APPLY_COMPLETE_PAGE)
 
         if '/calendar_apply/calendar_select' in path and method == 'GET':
+            if STATE.require_cookie and FAKE_COOKIE not in self.headers.get('Cookie', ''):
+                self.send_response(302)
+                self.send_header('Location', f'http://{self.headers.get("Host")}/calendar_apply?s={S_TOKEN}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
             return self._send(200, CALENDAR_PAGE)
 
         if '/calendar_apply/calendar_select' in path and method == 'POST':
@@ -536,6 +549,9 @@ class Env:
         d = self.tmp.name
         bh.BASE = f'http://127.0.0.1:{self.port}'
         bh.CALENDAR_URL_CACHE = os.path.join(d, 'url.txt')
+        bh.CALENDAR_COOKIES = os.path.join(d, 'cookies.txt')
+        with open(bh.CALENDAR_COOKIES, 'w') as f:
+            f.write(FAKE_JAR)
         bh.HOLDS_FILE = os.path.join(d, 'holds.json')
         bh.DEBUG_DIR = os.path.join(d, 'debug')
         with open(bh.CALENDAR_URL_CACHE, 'w') as f:
@@ -571,6 +587,7 @@ class Env:
         STATE.confirmed.clear()
         STATE.hooks.clear()
         STATE.posts.clear()
+        STATE.require_cookie = True
         # Both are module-global and several tests share a link fixture, so a
         # leftover claim would make the next test's hold find no mail.
         cb._pending.clear()
@@ -1101,6 +1118,26 @@ def test_scanner_skips_past_dates(port):
         finally:
             stop.set()
             t.join(timeout=10)
+
+
+def test_calendar_wants_the_solving_chromes_cookies(port):
+    """Since 2026-12 the calendar answers s= only beside the browser's session cookie (measured: curl with a fresh jar
+    got 302 to /calendar_apply, with the solving Chrome's cookies 200, even from another address). The URL check and
+    every session start take the jar chrome.py wrote (CALENDAR_COOKIES)."""
+    import main
+    with Env(port):
+        url, ok = main.check_cached_url()
+        check('cookies: the URL check passes with the solving Chrome\'s jar', ok and url, f'{url} {ok}')
+        with bh.session_jar('t_') as (jar, c):
+            outcome, _a, _s = bh._open_calendar_session(c, jar, bh._read_cached_url(), TARGET, '[t]', 't', check_availability=False)
+        check('cookies: a session starts with them', outcome == 'ok', outcome)
+        os.remove(bh.CALENDAR_COOKIES)
+        url, ok = main.check_cached_url()
+        check('cookies: without them the URL is invalid (302 to the captcha page)', url is None and not ok, f'{url} {ok}')
+        with bh.session_jar('t_') as (jar, c):
+            outcome, _a, _s = bh._open_calendar_session(c, jar, f'{bh.BASE}/calendar_apply/calendar_select?s={S_TOKEN}',
+                                                        TARGET, '[t]', 't', check_availability=False)
+        check('cookies: nor does a session start', outcome != 'ok', outcome)
 
 
 def test_scanner_spots_a_limited_availability_date(port):

@@ -3,9 +3,9 @@
 // (ItsStatus). Every time is the Worker's clock (`now`), except the runner's own fields in its report.
 import {
   AUTO_CONFIRM_MIN_DAYS, BOOKINGS_KEEP_DAYS, EVENTS_KEPT, HOLD_SEC, IMPORTANT_EVENTS, LATE_AFTER_SEC, LEASE_SEC, REASONS,
-  RECENT_MINUTES, SCAN_MINUTE_CODES, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC, daysUntil, normName,
+  RECENT_MINUTES, REPORT_EVERY_SEC, SCAN_MINUTE_CODES, SESSION_FRESH_SEC, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC, daysUntil, normName,
   type BookingEntry, type BookingInput, type BookingKind, type EventInput, type ItsEvent, type ItsHealth, type ItsSettings,
-  type ItsStatus, type Lease, type Reason, type RunnerConfig, type RunnerReport, type ScanEntry, type ScanMinute, type Verdict,
+  type ItsStatus, type Lease, type Reason, type RunnerConfig, type RunnerReport, type ScanEntry, type ScanMinute, type SessionInput, type SessionReply, type Verdict,
 } from '../../../app/src/lib/its/contract.ts';
 import { localDateAt } from '../../../app/src/lib/contract/tokyo.ts';
 import type { PushJob, PushLog, PushSub } from './push.ts';
@@ -54,7 +54,11 @@ export interface ItsRecord {
   restarts: { day: string; n: number; spentAt?: number | null } | null;
   /** Each workflow's last dispatch (its-runner's, the cron's: noteDispatch), by its file's name. */
   gh: Record<string, GhDispatch>;
+  /** The solver's latest session for the runner (POST /runner/session): a credential, never in the status. */
+  session: StoredSession | null;
 }
+
+type StoredSession = Omit<SessionInput, 'runId'> & { runId: string; at: number };
 
 /** A workflow's last dispatch as kept: GitHub's status (204 = accepted, 0 = no answer), when (`at`: written on a change
  *  of status or identity, else at most hourly: GH_BEAT_MS), whose token (the App's; `pat`: one before 11-24's), and the last refusal's
@@ -446,6 +450,19 @@ export function watchAlert(w: Watch, now: number, capped: boolean, quietFor = In
   if (!w.alerted && (now - w.since >= WATCH_ALERT_MS || w.failed >= WATCH_ALERT_FAILS || capped)) return 'silent';
   if (w.starts.filter((t) => now - t < WATCH_LOOP_MS).length >= WATCH_LOOP_INCIDENTS) return 'loop';
   return null;
+}
+
+/** The solver's answer (GET /runner/session): the latest session; `want` while the runner's last report (within two
+ *  heartbeats) says `solving` and no session came in SESSION_FRESH_SEC; `stop` when the bot isn't to run, or the
+ *  run `runId` ended (it reported, its lease is gone) or another holds the lease. */
+export function sessionReply(rec: ItsRecord, mode: Mode, runId: string | null, now: number): SessionReply {
+  const s = rec.session;
+  const r = rec.runner;
+  const fresh = !!s && now - s.at < SESSION_FRESH_SEC * 1000;
+  const want = !!r && r.phase === 'solving' && now - r.lastSeen < 2 * REPORT_EVERY_SEC * 1000 && !fresh;
+  const held = rec.lease && rec.lease.until > now ? rec.lease.holder : null;
+  const ended = runId !== null && ((held !== null && held !== runId) || (r?.runId === runId && held === null));
+  return { session: s ? { url: s.url, ua: s.ua, jar: s.jar, at: s.at } : null, want, stop: !activeOf(rec, mode, now) || ended };
 }
 
 /** Every reason that applies, in REASONS order, and the verdict (the first's). The runner-liveness ones apply only while

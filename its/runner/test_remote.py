@@ -30,7 +30,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import test_its as T
-from test_its import check, STATE, NAGU, RESOL, NIKKO, TARGET, TARGET_LIMITED, IDLE_DAY, S_TOKEN
+from test_its import check, STATE, NAGU, RESOL, NIKKO, TARGET, TARGET_LIMITED, IDLE_DAY, S_TOKEN, FAKE_JAR
 import book_hotels as bh
 import confirm_booking as cb
 import logs
@@ -615,7 +615,7 @@ def test_signal_reaches_main_through_bash_and_a_wrapper(tmpdir):
 def signal_child_main(argv):
     """The subprocess of test_signal_reaches_main_through_bash_and_a_wrapper: the real main.main, nothing scanned."""
     real = M.Supervisor
-    M.Supervisor = lambda: real(scan_target=_idle, url_target=_idle, confirm_target=_idle)
+    M.Supervisor = lambda **_k: real(scan_target=_idle, url_target=_idle, confirm_target=_idle)
     remote.REPORT_EVERY_SEC = 0.3
     return M.main(argv)
 
@@ -1733,6 +1733,8 @@ def child_main(its_port):
         raise RuntimeError(f'boom {TARGET} {NAGU} s={S_TOKEN} {CHILD_MAILBOX}')
 
     async def solve():
+        with open(bh.CALENDAR_COOKIES, 'w') as f:    # what the solving Chrome leaves (the fake's calendar wants it)
+            f.write(FAKE_JAR)
         with open(bh.CALENDAR_URL_CACHE, 'w') as f:
             f.write(url + '\n')
         chrome.last_solve.update(secs=1.5, spot='centre')
@@ -2649,6 +2651,13 @@ def test_workflow_timings():
     check('workflow: a run hands off only after ITS_HANDOFF_AFTER_MIN, never after a cancel, and when the preflight says run',
           "if: ${{ !cancelled() && steps.pre.outputs.run == '1' }}" in nxt and '-lt "$ITS_HANDOFF_AFTER_MIN" ]' in nxt
           and 'python3 remote.py preflight || true' in nxt and 'id: next' in nxt and 0 < handoff_min < run_min)
+    sol = job['solver']
+    check('workflow: the solver job runs beside the run job on Windows, one at a time, no dispatching, the runner token '
+          'its only secret, to the run\'s last hold plus the drain; the runner takes its sessions (ITS_SOLVE=remote)',
+          'needs: gate' in sol and "needs.gate.outputs.go == '1'" in sol and 'runs-on: windows-latest' in sol
+          and 'group: its-solver' in sol and 'actions: write' not in sol
+          and re.findall(r'secrets\.(\w+)', sol) == ['ITS_RUNNER_TOKEN'] and 'exec python solver.py "$deadline"' in sol
+          and '(ITS_RUN_MIN + 15) * 60' in sol and '--require-hashes' in sol and 'ITS_SOLVE: remote' in step)
     its = wf('its.yml')
     check('workflow: its.yml runs on a change to the runner\'s workflows, pushed or in a PR (one list)',
           its.count("- '.github/workflows/its-runner.yml'") == 1
@@ -2669,6 +2678,123 @@ def test_workflow_timings():
     check('health: one its-alert issue (the ops inbox, ops-issue.sh), closed when healthy',
           '.github/scripts/status-alert.sh its-alert ITS' in h and 'ops-issue.sh" "$label"' in alert
           and 'gh issue create --label "$label"' in ops and 'gh issue close' in ops)
+
+
+class _SessionClient:
+    """remote.Client, scripted for /runner/session: `replies` the GET answers in turn (the last repeats; None: no
+    answer), POSTs recorded (`kept`: their answer); a kept POST is the session the next GETs answer, stamped by
+    `clock` (as the Worker does)."""
+
+    def __init__(self, replies, kept=True, clock=None):
+        self.replies, self.kept, self.posts, self.gets, self.clock, self.stored = list(replies), kept, [], 0, clock, None
+
+    def call(self, method, path, body=None):
+        if method == 'POST':
+            self.posts.append(body)
+            if self.kept and self.clock:
+                self.stored = {k: body[k] for k in ('url', 'ua', 'jar')} | {'at': int(self.clock() * 1000)}
+            return (200 if self.kept else 400), {}
+        self.gets += 1
+        r = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if r is not None and self.stored:
+            r = dict(r, session=self.stored)
+        return (0, None) if r is None else (200, r)
+
+
+def _session(url='https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=NEW', at=0):
+    return {'url': url, 'ua': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0',
+            'jar': '# Netscape HTTP Cookie File\nas.its-kenpo.or.jp\tFALSE\t/\tTRUE\t0\t_src_session\tabc\n', 'at': at}
+
+
+def test_session_reply_shape():
+    ok = {'session': _session(at=5), 'want': True, 'stop': False}
+    check('session: a reply kept to its shape', remote.parse_session_reply(dict(ok, extra=1)) == ok)
+    check('session: none yet', remote.parse_session_reply({'session': None, 'want': False, 'stop': True})['session'] is None)
+    for bad in ({'session': None}, {'session': {'url': 1}, 'want': True, 'stop': False}, [], None,
+                {'session': dict(_session(), at='5'), 'want': True, 'stop': False}):
+        check(f'session: refused {str(bad)[:40]}', remote.parse_session_reply(bad) is None)
+    ts = open(os.path.join(os.path.dirname(ITS_DIR), 'app', 'src', 'lib', 'its', 'contract.ts'), encoding='utf-8').read()
+    m = re.search(r'export const SESSION_MAX = \{ url: (\d+), ua: (\d+), jar: (\d+) \}', ts)
+    check('session: SESSION_MAX parity', m and tuple(int(x) for x in m.groups()) == (remote.SESSION_MAX['url'],
+          remote.SESSION_MAX['ua'], remote.SESSION_MAX['jar']), m and m.group(0))
+
+
+def test_take_session(tmpdir):
+    """ITS_SOLVE=remote: the URL monitor's solve takes the solver's session from the Worker (a URL that isn't the one in
+    hand), writes cookies, UA and URL as chrome.py's solve does, and says no_session / worker when none comes."""
+    import chrome
+    import main
+    saved = (bh.CALENDAR_URL_CACHE, bh.CALENDAR_COOKIES, bh.USER_AGENT_CACHE, dict(chrome.last_solve))
+    stop = threading.Event()
+    t = [0.0]
+    clock = lambda: t[0]
+    stop.wait = lambda s: t.__setitem__(0, t[0] + s)   # the polls on a fake clock
+    try:
+        bh.CALENDAR_URL_CACHE = os.path.join(tmpdir, 'ts-url.txt')
+        bh.CALENDAR_COOKIES = os.path.join(tmpdir, 'ts-cookies.txt')
+        bh.USER_AGENT_CACHE = os.path.join(tmpdir, 'ts-ua.txt')
+        with open(bh.CALENDAR_URL_CACHE, 'w') as f:
+            f.write('https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=OLD\n')
+        old = _session('https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=OLD')
+        c = _SessionClient([{'session': old, 'want': True, 'stop': False}] * 2 + [{'session': _session(), 'want': False, 'stop': False}])
+        url = main.take_session(c, 'r-1', stop, clock=clock)
+        check('take: the new session, not the one in hand', url and url.endswith('s=NEW') and c.gets == 3, f'{url} {c.gets}')
+        check('take: cookies, UA and URL written', open(bh.CALENDAR_COOKIES).read() == _session()['jar']
+              and open(bh.USER_AGENT_CACHE).read().startswith('Mozilla/5.0 (Windows')
+              and bh._read_cached_url() == url and chrome.last_solve['cls'] is None and chrome.last_solve['tries'] == 1)
+        t[0] = 0.0
+        c = _SessionClient([{'session': _session(), 'want': True, 'stop': False}])
+        url = main.take_session(c, 'r-1', stop, wait=30, clock=clock)
+        check('take: none newer within the wait: no_session', url is None and chrome.last_solve['cls'] == 'no_session'
+              and chrome.last_solve['secs'] >= 30, str(chrome.last_solve))
+        t[0] = 0.0
+        url = main.take_session(_SessionClient([None]), 'r-1', stop, wait=30, clock=clock)
+        check('take: the Worker never answered: worker', url is None and chrome.last_solve['cls'] == 'worker')
+    finally:
+        bh.CALENDAR_URL_CACHE, bh.CALENDAR_COOKIES, bh.USER_AGENT_CACHE = saved[:3]
+        chrome.last_solve.clear()
+        chrome.last_solve.update(saved[3])
+
+
+def test_solver_loop():
+    """solver.py: solves when the runner asks, then ahead of expiry; backs off after a failure; ends on stop or the
+    deadline; public lines carry codes and numbers."""
+    import solver
+    t = [1000.0]
+    lines = []
+
+    def go(replies, solve_ok=True, until=1000 + 3600, kept=True):
+        calls = []
+
+        def solve():
+            calls.append(t[0])
+            info = {'clicks': 1, 'tries': 1, 'cls': None if solve_ok else 'rejected'}
+            return ('https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=N' if solve_ok else None), 'UA', 'JAR', info
+        c = _SessionClient(replies, kept, clock=lambda: t[0])
+        why = solver.run(c, 'r-1', until, solve=solve, clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s),
+                         public=lambda e, **f: lines.append((e, f)))
+        return why, calls, c
+    why, calls, c = go([{'session': None, 'want': False, 'stop': False}], until=1000 + 600)
+    check('solver: nobody asked: no solve (a runner that never came costs nothing)', calls == [] and why == 'deadline')
+    t[0] = 1000.0
+    why, calls, c = go([{'session': None, 'want': True, 'stop': False}] + [{'session': None, 'want': False, 'stop': False}],
+                       until=1000 + 25 * 60 + 120)
+    check('solver: asked: one solve, posted; then a refresh ahead of expiry', len(calls) == 2 and len(c.posts) == 2
+          and c.posts[0] == {'runId': 'r-1', 'url': 'https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=N', 'ua': 'UA', 'jar': 'JAR'}
+          and calls[1] - calls[0] >= solver.REFRESH_SEC, str(calls))
+    t[0] = 1000.0
+    why, calls, c = go([{'session': None, 'want': True, 'stop': False}], solve_ok=False, until=1000 + 400)
+    gaps = [b - a for a, b in zip(calls, calls[1:])]
+    check('solver: a failed solve backs off (60, 120 s, …)', len(calls) >= 3 and gaps[0] >= 60 and gaps[1] >= 120, str(gaps))
+    check('solver: its public line says why', ('solver_solve', {'ok': 0, 'secs': 0.0, 'clicks': 1, 'tries': 1, 'cls': 'rejected'}) in lines,
+          str(lines[-1:]))
+    t[0] = 1000.0
+    why, calls, c = go([{'session': None, 'want': True, 'stop': True}])
+    check('solver: stop ends it at once', why == 'stop' and calls == [])
+    for e, f in lines:
+        line, dropped = logs.format_public(e, f)
+        check(f'solver: public line clean ({e})', not dropped, line)
+        break
 
 
 FAKE_CURL = """#!/bin/sh

@@ -69,18 +69,17 @@ jobs:
         with:
           python-version: '3.12'
 
-      # requirements.txt's hashes are Linux x86_64's: elsewhere pydoll comes unhashed (this job holds no secret).
-      - name: Install pydoll, the fonts, age, xdotool, fluxbox
+      # (requirements.txt pins every wheel's hash: Linux's, macOS's and Windows' alike)
+      - name: Install pydoll (hashed), the fonts, age, xdotool, fluxbox
         run: |
           echo "ITS_STATE_DIR=$RUNNER_TEMP/its-state" >> "$GITHUB_ENV"   # config.STATE_DIR: outside the checkout
+          python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
+            -r its/runner/requirements.txt
           if [ "$RUNNER_OS" = Linux ]; then
-            python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
-              -r its/runner/requirements.txt
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk age xdotool fluxbox
-          else
-            python -m pip install --quiet --disable-pip-version-check --only-binary=:all: pydoll-python==2.22.0
-            if [ "$RUNNER_OS" = macOS ]; then brew install --quiet age || true; fi
+          elif [ "$RUNNER_OS" = macOS ]; then
+            brew install --quiet age || true
           fi
 
       - name: Google's current Chrome

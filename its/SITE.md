@@ -128,6 +128,12 @@ Measured on Actions (pydoll, real Google Chrome):
   pointer path, a real X pointer) turns it to 検証中, then 検証に失敗しました 0.6–0.7 s later, and Turnstile then redraws a
   fresh checkbox (what the old evidence showed after 30 s). Until then the same click gave a token in 2–3 s (374 of 374
   solves, 12-11..12-18). Same Chrome, image, page, sitekey and helper: the change is Cloudflare's verdict on the client.
+  **Every Linux variation is refused** (probes 51716107693, 51717315895, 51718349647, 51718922542: SwiftShader WebGL,
+  sandboxed, UTC, en-US, Google's current Chrome, a window manager, focus emulation, Cloudflare WARP's egress), while a
+  **Windows runner passes** (51718353096: the old click too), from GitHub's addresses alike. Hence the solver job.
+- **A session needs the solving browser's cookies** (relay probe 51721875748): curl with `s=` and a fresh jar gets 302 to
+  `/calendar_apply`, with Chrome's cookies 200, on the minting machine and from another address (a Linux runner): not
+  address-bound. Until 12-18 a fresh jar was enough (the site changed since). `CALENDAR_COOKIES` carries them.
 - **Headed Chrome under xvfb passes on ubuntu runners** (with `fonts-noto-cjk`, `--no-sandbox --lang=ja-JP`): 5/5,
   ~19–90 s. curl with the minted `s=` then reads the calendar. **`s=` lives ~60 min** (minted 03:12 JST 12-19, refused
   04:12).

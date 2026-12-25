@@ -823,8 +823,6 @@ async def _solve_on(tab, browser):
     return calendar_url
 
 
-# The site's cookies in the solving Chrome, as a curl cookie jar (Netscape format): whether a scanner needs them.
-COOKIE_JAR = CALENDAR_URL_CACHE + '.cookies'
 
 
 def cookie_jar_text(cookies):
@@ -843,11 +841,14 @@ def cookie_jar_text(cookies):
 
 
 async def _save_cookies(tab):
+    """The site's cookies, for curl (bh.CALENDAR_COOKIES): written before the URL, so a scanner that reads the new URL
+    finds its cookies."""
     try:
         text = cookie_jar_text(await tab.get_cookies())
-        with open(COOKIE_JAR, 'w') as f:
+        with open(bh.CALENDAR_COOKIES + '.tmp', 'w') as f:
             f.write(text)
-        log(f'Saved the site\'s cookies ({text.count(chr(10)) - 1}) to {COOKIE_JAR}')
+        os.replace(bh.CALENDAR_COOKIES + '.tmp', bh.CALENDAR_COOKIES)
+        log(f'Saved the site\'s cookies ({text.count(chr(10)) - 1}) to {bh.CALENDAR_COOKIES}')
     except Exception as e:
         log(f'Could not save the cookies: {e!r}')
 
@@ -1148,7 +1149,7 @@ def probe_session():
         with contextlib.suppress(OSError):
             ua = open(USER_AGENT_CACHE).read().strip()
         with contextlib.suppress(OSError):
-            jar = open(COOKIE_JAR).read()
+            jar = open(bh.CALENDAR_COOKIES).read()
         nonce = os.urandom(16)
         body, tag = _seal(_handover_key(), nonce, f'{url}\n{ua}\n{jar}'.encode())
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:

@@ -58,6 +58,9 @@ _load_dotenv(os.path.join(_DIR, '.env'))
 
 STATE_DIR = os.environ.get('ITS_STATE_DIR') or os.path.join(_DIR, 'state')
 CALENDAR_URL_CACHE = os.path.join(STATE_DIR, 'calendar_url_cache.txt')
+# The solving Chrome's cookies for the site (a Netscape jar), written with the URL: the calendar answers a session's
+# s= only beside the browser's session cookie (measured 2026-12-25; a fresh jar is sent back to /calendar_apply).
+CALENDAR_COOKIES = os.path.join(STATE_DIR, 'calendar_cookies.txt')
 HOLDS_FILE = os.path.join(STATE_DIR, 'holds.json')
 LOG_FILE = os.path.join(STATE_DIR, 'its_booking.log')
 DEBUG_DIR = os.path.join(STATE_DIR, 'debug_responses')

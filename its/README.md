@@ -7,7 +7,9 @@ Watches the 関東ITS健保 保養所 booking site (as.its-kenpo.or.jp) for a va
   Object (`ItsBot`), Workers Free: settings, the record, the runner's orders, the verdict. `MODE` (wrangler.toml):
   `on` or `off` (the stop switch).
 - **The runner** (`its/runner/`, [runner/README.md](runner/README.md)): Python on GitHub Actions
-  (`.github/workflows/its-runner.yml`), ~5.5 h a run, checked out from main (a change is live at the next run).
+  (`.github/workflows/its-runner.yml`), ~5.5 h a run, checked out from main (a change is live at the next run). Its
+  Turnstile is solved beside it by the **solver** job on Windows (`its/runner/solver.py`; Cloudflare refuses the Linux
+  runner's Chrome since 2026-12-18, SITE.md §6), the sessions passed through the Worker (`/runner/session`).
 
 Contract: `app/src/lib/its/contract.ts`; both languages test against `its/contract-example.json` and
 `its/norm-cases.json`; each side treats a missing field as before. The site itself: [SITE.md](SITE.md).
@@ -48,6 +50,7 @@ watchdog's decision), `validate.ts`, `dispatch.ts` (GitHub dispatch, run lists, 
 | `POST /runner/claim` | runner | `ClaimReply`; taking an unreleased lease logs `prev_unclean` |
 | `POST /runner/report` | runner | renews the lease; `run_end` releases it |
 | `POST /runner/bookings[?runId=]` | runner | ≤ 50 entries; same id + content = retry, else 409 `id_conflict`; full 507 |
+| `GET`, `POST /runner/session[?runId=]` | runner token | The solver's latest session (URL, UA, cookie jar; a credential, never in the status), `want` (the runner reports `solving`), `stop` |
 
 Page auth: relay/src/auth.ts's check, CORS for `ALLOWED_ORIGINS` and localhost, `private, no-store`, `X-Request-Id`
 echoed and logged as `rid=`. Tokens compared in constant time. Run ids `${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`.

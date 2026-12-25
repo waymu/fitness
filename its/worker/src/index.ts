@@ -13,7 +13,7 @@ import type { PushAnswer } from './bot.ts';
 import { dispatchDue, tickDue } from './dispatch.ts';
 import { errName, GH_NARROW, ghConfigOf, type Env } from './env.ts';
 import { ghAuth } from './ghApp.ts';
-import { parseBookings, parseClaim, parsePushEndpoint, parsePushSubscribe, parseReport, parseRunInput } from './validate.ts';
+import { parseBookings, parseClaim, parsePushEndpoint, parsePushSubscribe, parseReport, parseRunInput, parseSession } from './validate.ts';
 
 export { ItsBot } from './bot.ts';
 
@@ -26,7 +26,7 @@ const PAGE_ROUTES: Record<string, string> = {
 };
 /** The page's routes only a member's key may call: they drive the bookings on the user's ITS account. */
 const MEMBER_ONLY = new Set(['/its/settings', '/its/run']);
-const RUNNER_ROUTES: Record<string, string> = { '/runner/config': 'GET', '/runner/claim': 'POST', '/runner/report': 'POST', '/runner/bookings': 'POST' };
+const RUNNER_ROUTES: Record<string, string> = { '/runner/config': 'GET', '/runner/claim': 'POST', '/runner/report': 'POST', '/runner/bookings': 'POST', '/runner/session': 'GET, POST' };
 
 /** The body as JSON, at most LIMITS.body bytes (relay/src/body.ts), else a refusal. */
 const body = async (req: Request): Promise<unknown> => {
@@ -153,7 +153,7 @@ async function health(req: Request, env: Env, path: string): Promise<Response> {
 /** The runner's routes; every answer is a RunnerConfig (claim's inside its ClaimReply). No CORS: no page calls them. */
 async function runner(req: Request, env: Env, path: string): Promise<Response> {
   const method = RUNNER_ROUTES[path];
-  if (req.method !== method) return refuse(req, path, 405, 'method', { Allow: method });
+  if (!method.split(', ').includes(req.method)) return refuse(req, path, 405, 'method', { Allow: method });
   if (!(await tokenOk(bearerOf(req), env.ITS_RUNNER_TOKEN))) return refuse(req, path, 401, env.ITS_RUNNER_TOKEN?.trim() ? 'unauthorized' : 'no_runner_token');
   const qRun = new URL(req.url).searchParams.get('runId');
   if (qRun !== null && !isId(qRun)) return refuse(req, path, 400, 'bad_run_id', {}, ' run=-');
@@ -163,6 +163,7 @@ async function runner(req: Request, env: Env, path: string): Promise<Response> {
   const no = (status: number, why: string, extra = '') => refuse(req, path, status, why, {}, ` run=${run}${extra}`);
   try {
     if (path === '/runner/config') return Response.json(await bot(env).config(qRun), { headers });
+    if (path === '/runner/session' && req.method === 'GET') return Response.json(await bot(env).session(qRun), { headers });
     const json = await body(req);
     if (qRun === null && isRec(json) && isId(json.runId)) run = json.runId;
     if (path === '/runner/claim') {
@@ -174,6 +175,11 @@ async function runner(req: Request, env: Env, path: string): Promise<Response> {
       const p = parseReport(json);
       if (!p.ok) return no(400, p.error);
       return Response.json(await bot(env).report(p.value), { headers });
+    }
+    if (path === '/runner/session') {
+      const p = parseSession(json);
+      if (!p.ok) return no(400, p.error);
+      return Response.json(await bot(env).putSession(p.value), { headers });
     }
     const p = parseBookings(json);
     if (!p.ok) return no(400, p.error, ` n=${Array.isArray(json) ? json.length : '-'}`);

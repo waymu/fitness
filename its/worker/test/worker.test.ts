@@ -330,6 +330,42 @@ describe('POST /its/run', () => {
   });
 });
 
+describe('the solver’s session (/runner/session: a credential, never shown)', () => {
+  const URL_ = 'https://as.its-kenpo.or.jp/calendar_apply/calendar_select?s=RkFLRV9UT0tFTl9GT1JfVEVTVFM%3D';
+  const input = { runId: '19283746-1', url: URL_, ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0', jar: '# Netscape HTTP Cookie File\n#HttpOnly_as.its-kenpo.or.jp\tFALSE\t/\tTRUE\t0\t_src_session\tabc\n' };
+
+  it('keeps the latest for the runner token only; the status, /health/its and the logs never carry it', async () => {
+    await fresh({ ITS_HEALTH_TOKEN: 'health-token' });
+    expect((await call(env, '/runner/session')).status).toBe(401);
+    expect((await asRunner(env, '/runner/session', input, 'nope')).status).toBe(401);
+    // a fresh record is a stopped bot: the solver is told to stop
+    expect(await (await asRunner(env, '/runner/session')).json()).toEqual({ session: null, want: false, stop: true });
+    const put = await asRunner(env, '/runner/session', input);
+    expect(put.status).toBe(200);
+    const got = await (await asRunner(env, '/runner/session?runId=19283746-1')).json() as { session: { url: string; jar: string; at: number } };
+    expect(got.session).toMatchObject({ url: URL_, jar: input.jar, at: NOW });
+    const shown = JSON.stringify(await (await page(env, '/its/status')).json()) + JSON.stringify(await (await call(env, '/health/its', { headers: { Authorization: 'Bearer health-token' } })).json());
+    expect(shown).not.toContain('calendar_select');
+    expect(shown).not.toContain('_src_session');
+    expect(allLogs()).not.toContain('RkFLRV9');
+    expect(allLogs()).toContain('its session put run=19283746-1');
+  });
+
+  it('refuses another site, a token-less URL, a control character, an oversize jar', async () => {
+    for (const [x, why] of [
+      [{ ...input, url: 'https://evil.example/calendar_apply/calendar_select?s=x' }, 'bad_session_url'],
+      [{ ...input, url: 'https://as.its-kenpo.or.jp/calendar_apply/calendar_select' }, 'bad_session_url'],
+      [{ ...input, ua: 'x\u0007' }, 'bad_session_ua'],
+      [{ ...input, jar: 'x'.repeat(9000) }, 'bad_session_jar'],
+      [{ ...input, runId: 'a b' }, 'bad_session'],
+    ] as const) {
+      const r = await asRunner(env, '/runner/session', x);
+      expect([r.status, await r.json()]).toEqual([400, { ok: false, error: why }]);
+    }
+    expect((await call(env, '/runner/session', { method: 'DELETE', headers: { Authorization: `Bearer ${RUNNER}` } })).status).toBe(405);
+  });
+});
+
 describe('the runner’s routes', () => {
   it('refuse a missing or wrong token, and every token while ITS_RUNNER_TOKEN is unset', async () => {
     const before = { ...state.count };
