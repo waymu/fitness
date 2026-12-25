@@ -103,7 +103,7 @@ def check_cached_url():
         return None, False
     try:
         r = subprocess.run(
-            ['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '10']
+            ['curl', '-s', '-o', os.devnull, '-w', '%{http_code}', '--max-time', '10']
             + book_hotels.header_args() + [url],
             capture_output=True, text=True, timeout=30,
         )

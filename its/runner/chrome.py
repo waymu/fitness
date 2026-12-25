@@ -1121,25 +1121,15 @@ def probe_session():
         body, tag = _seal(_handover_key(), nonce, f'{url}\n{ua}'.encode())
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write(f'session={(nonce + tag + body).hex()}\n')
+        _reuse(url, ua, 'local')   # here first: the address that solved
 
 
-def probe_reuse(sealed):
-    """its-probe.yml `relay`, on another runner (another address): the handed-over session through the runner's own
-    URL check and a scanner's first calendar read, next month. Public: the codes."""
-    import hmac
+def _reuse(url, ua, where):
+    """The session through the runner's own URL check and a scanner's first calendar read (next month), here; the
+    first GET's status and where a 302 went (`to_*` codes). Public: codes only."""
     from datetime import date, timedelta
     import logs
     import main
-    from config import STATE_DIR
-    logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
-    blob = bytes.fromhex(sealed)
-    nonce, tag, body = blob[:16], blob[16:48], blob[48:]
-    key = _handover_key()
-    url, check = _seal(key, nonce, body)[0], None
-    if not hmac.compare_digest(tag, _seal(key, nonce, url)[1]):
-        logs.public('probe_reuse', outcome='bad_seal')
-        return
-    url, _, ua = url.decode().partition('\n')
     if ua:   # the solving Chrome's UA, as the runner's curl replays it (USER_AGENT_CACHE)
         with open(USER_AGENT_CACHE, 'w') as f:
             f.write(ua + '\n')
@@ -1147,12 +1137,32 @@ def probe_reuse(sealed):
         f.write(url + '\n')
     with bh.session_jar('reuse') as (jar, c):
         status, _body, loc = c('GET', url, retry=False)
+    path = (loc or '').split('?')[0]
+    to = ('none' if not loc else 'session_dead' if bh._is_session_dead(status, loc) else
+          'to_calendar_apply' if path.endswith('/calendar_apply') else 'to_top' if path.rstrip('/').endswith('.jp') or path == '/'
+          else 'to_other')
     _, check = main.check_cached_url()
     first = (date.today().replace(day=1) + timedelta(days=40)).replace(day=1).isoformat()
     with bh.session_jar('reuse') as (jar, c):
         opened, _auth, _s = bh._open_calendar_session(c, jar, url, first, '[reuse]', 'reuse', check_availability=False)
-    logs.public('probe_reuse', ok=int(bool(check)), outcome=opened, status=status,
-                why='session_dead' if bh._is_session_dead(status, loc) else 'ua' if ua else 'no_ua')
+    logs.public('probe_reuse', how=where, ok=int(bool(check)), outcome=opened, status=status, why=to)
+
+
+def probe_reuse(sealed):
+    """its-probe.yml `relay`, on another runner (another address): the handed-over session read here (`_reuse`)."""
+    import hmac
+    import logs
+    from config import STATE_DIR
+    logs.setup(os.path.join(STATE_DIR, 'its_booking.log'))
+    blob = bytes.fromhex(sealed)
+    nonce, tag, body = blob[:16], blob[16:48], blob[48:]
+    key = _handover_key()
+    plain = _seal(key, nonce, body)[0]
+    if not hmac.compare_digest(tag, _seal(key, nonce, plain)[1]):
+        logs.public('probe_reuse', outcome='bad_seal')
+        return
+    url, _, ua = plain.decode().partition('\n')
+    _reuse(url, ua, 'remote')
 
 
 if __name__ == '__main__':

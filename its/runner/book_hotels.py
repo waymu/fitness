@@ -407,8 +407,13 @@ def curl(cookie_file, method, url, data=None, headers=None, retry=True):
     `retry=False` disables the retry loop for a request that must never be repeated.
     Retrying is safe for anything that only reads or navigates.
     """
+    # The headers go to stderr, read apart from the body; Windows has no /dev/stderr: a file of their own there.
+    hdr_file = None
+    if os.name == 'nt':
+        fd, hdr_file = tempfile.mkstemp(suffix='.hdr')
+        os.close(fd)
     cmd = ['curl', '-s', '-c', cookie_file, '-b', cookie_file,
-           '-D', '/dev/stderr', '--max-redirs', '0', '--max-time', str(CURL_TIMEOUT)]
+           '-D', hdr_file or '/dev/stderr', '--max-redirs', '0', '--max-time', str(CURL_TIMEOUT)]
     if method == 'POST':
         cmd.extend(['-X', 'POST'])
     cmd.extend(header_args(headers))
@@ -435,6 +440,12 @@ def curl(cookie_file, method, url, data=None, headers=None, retry=True):
         else:
             body = r.stdout
             hdrs = r.stderr
+            if hdr_file:
+                try:
+                    with open(hdr_file, encoding='utf-8', errors='replace') as f:
+                        hdrs = f.read()
+                except OSError:
+                    hdrs = ''
             st = re.findall(r'HTTP/\S+ (\d+)', hdrs)
             status = int(st[-1]) if st else 0
         if not _is_retryable(status) or attempt + 1 == attempts:
@@ -444,6 +455,11 @@ def curl(cookie_file, method, url, data=None, headers=None, retry=True):
         delay = max(delay, _retry_after(hdrs))
         log(f"  {Y}curl {method} failed ({status}), retrying in {delay:.1f}s...{X}")
         time.sleep(delay)
+    if hdr_file:
+        try:
+            os.unlink(hdr_file)
+        except OSError:
+            pass
     loc = re.search(r'location: (.+)', hdrs, re.IGNORECASE)
     location = loc.group(1).strip() if loc else None
     if is_ban(status, body):
