@@ -97,7 +97,9 @@ export const savedLine = (s: ItsStatus, name: (m: Member) => string, today: stri
 
 const STEPS = ['calendar', 'scan', 'empty_create', 'solve', 'imap', 'worker', 'bookings', 'hold'];
 const CLASSES = ['timeout', 'transport', 'session_dead', 'ban', 'no_token', 'unsolved', 'no_calendar', 'record_full', 'id_conflict', 'auth_failed',
-  'web_login_required', 'submit_unknown', 'no_completion', 'hold_expired', 'room_taken', 'bad_booking', 'no_credentials', 'ssl'];
+  'web_login_required', 'submit_unknown', 'no_completion', 'hold_expired', 'room_taken', 'bad_booking', 'no_credentials', 'ssl',
+  // the solve's (its/runner/README.md "Outcome codes")
+  'rejected', 'looped', 'click_ignored', 'not_ready', 'no_session', 'no_widget', 'no_frame'];
 /** The mailbox's failures as the runner names them (its exception's class lower-cased, an older runner's
  *  login_rejected): the class they are. */
 const CLASS_OF: Record<string, string> = {

@@ -178,7 +178,7 @@ or no good solve, for `STALL_AFTER_SEC` (an hour) while runners kept reporting, 
 | `dispatch_failed` | The App's install and permissions (GitHub App above) |
 | `never_ran`, `runner_silent` | `ITS_RUNNER_ENABLED`, the `its` secrets, `wrangler tail --search "its watchdog"`; `gh workflow run its-runner.yml --ref main` |
 | `banned` | Nothing (~24 h on that IP); recurring: a longer interval |
-| `scan_failing`, `solve_failing` | lastError's `cls` (runner/README.md "Outcome codes"), its:logs and saved HTML (SITE.md §6); a solve: `gh workflow run its-probe.yml --ref main` |
+| `scan_failing`, `solve_failing` | lastError's `cls` (runner/README.md "Outcome codes"; `no_session`: the solver job's public `its solver_solve` lines), its:logs and saved HTML (SITE.md §6); a solve: `gh workflow run its-probe.yml --ref main [-f os=windows-latest]` |
 | `unsynced` | `its refused … path=/runner/bookings` (409, 507) |
 | `human_needed` | Finish or cancel from the mail before the hold lapses |
 | `mail_failing` | `ITS_IMAP_APP_PASSWORD`, Gmail's security alerts |

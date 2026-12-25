@@ -25,6 +25,10 @@ describe('the runner', () => {
 });
 
 describe('the verdict card and the poll', () => {
+  it('words the solve’s outcome codes in the last error', () => {
+    expect(errorText({ at: NOW, step: 'solve', status: null, cls: 'rejected' })).toBe('認証 · 検証で拒否');
+    expect(errorText({ at: NOW, step: 'solve', status: null, cls: 'no_session' })).toBe('認証 · 認証待ち（届かず）');
+  });
   it('gives each verdict its tone and the first reason its sentence', () => {
     // the verdict's own word (a hold waiting raises only a fine one's dot: bots/types.ts shown)
     // a hold waiting is all: 要対応 (the card's word); a real partial failure beside it keeps 一部不調

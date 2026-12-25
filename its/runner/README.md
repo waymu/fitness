@@ -75,7 +75,8 @@ bookings and the lease; remote.py mirrors app/src/lib/its/contract.ts by hand. E
   `confirm_booking.outcome_code` and chrome.py; the app's list is contract.ts's `HUMAN_NEEDED_DETAILS`. A failed
   solve's is its last page load's (`chrome.outcome`): `rejected` (検証に失敗しました), `looped` (clicked, 検証中, the
   checkbox again), `click_ignored`, `not_ready` (no checkbox offered), `verify_stuck`, `expired`, `widget_error`,
-  `no_token` (成功 drawn, no token read), `no_widget`, `no_frame`; else `timeout`, `no_calendar`, `chrome_<exc>`.
+  `no_token` (成功 drawn, no token read), `no_widget`, `no_frame`; else `timeout`, `no_calendar`, `chrome_<exc>`;
+  with ITS_SOLVE=remote `no_session` (none from the solver in SESSION_WAIT_SEC) or `worker` (the Worker never answered).
   The public `solve` line adds `clicks` and `tries` (page loads).
 
 ## Logs
