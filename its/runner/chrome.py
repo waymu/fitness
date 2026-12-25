@@ -815,11 +815,41 @@ async def _solve_on(tab, browser):
         await evidence(tab, 'solve', 'no_calendar')
         return None
 
+    await _save_cookies(tab)
     with open(CALENDAR_URL_CACHE + '.tmp', 'w') as f:
         f.write(calendar_url + '\n')
     os.replace(CALENDAR_URL_CACHE + '.tmp', CALENDAR_URL_CACHE)
     log(f'Saved to {CALENDAR_URL_CACHE}')
     return calendar_url
+
+
+# The site's cookies in the solving Chrome, as a curl cookie jar (Netscape format): whether a scanner needs them.
+COOKIE_JAR = CALENDAR_URL_CACHE + '.cookies'
+
+
+def cookie_jar_text(cookies):
+    """CDP cookies (the site's) as a Netscape cookie file curl reads (-b)."""
+    lines = ['# Netscape HTTP Cookie File']
+    for k in cookies:
+        domain = k.get('domain', '')
+        if not domain.endswith('its-kenpo.or.jp'):
+            continue
+        lines.append('\t'.join([('#HttpOnly_' if k.get('httpOnly') else '') + domain,
+                                'TRUE' if domain.startswith('.') else 'FALSE', k.get('path', '/'),
+                                'TRUE' if k.get('secure') else 'FALSE',
+                                str(int(k['expires'])) if k.get('expires', -1) > 0 else '0',
+                                k.get('name', ''), k.get('value', '')]))
+    return '\n'.join(lines) + '\n'
+
+
+async def _save_cookies(tab):
+    try:
+        text = cookie_jar_text(await tab.get_cookies())
+        with open(COOKIE_JAR, 'w') as f:
+            f.write(text)
+        log(f'Saved the site\'s cookies ({text.count(chr(10)) - 1}) to {COOKIE_JAR}')
+    except Exception as e:
+        log(f'Could not save the cookies: {e!r}')
 
 
 # ── the 申込する / 確認 leg ───────────────────────────────────────────
@@ -1114,19 +1144,22 @@ def probe_session():
     url = asyncio.run(get_calendar_url())
     logs.public('probe_session', ok=int(bool(url)), secs=last_solve['secs'], cls=last_solve['cls'], clicks=last_solve['clicks'])
     if url:
-        ua = ''
+        ua = jar = ''
         with contextlib.suppress(OSError):
             ua = open(USER_AGENT_CACHE).read().strip()
+        with contextlib.suppress(OSError):
+            jar = open(COOKIE_JAR).read()
         nonce = os.urandom(16)
-        body, tag = _seal(_handover_key(), nonce, f'{url}\n{ua}'.encode())
+        body, tag = _seal(_handover_key(), nonce, f'{url}\n{ua}\n{jar}'.encode())
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write(f'session={(nonce + tag + body).hex()}\n')
-        _reuse(url, ua, 'local')   # here first: the address that solved
+        _reuse(url, ua, 'local', jar)   # here first: the address that solved
 
 
-def _reuse(url, ua, where):
+def _reuse(url, ua, where, jar_text=''):
     """The session through the runner's own URL check and a scanner's first calendar read (next month), here; the
-    first GET's status and where a 302 went (`to_*` codes). Public: codes only."""
+    first GET's status and where a 302 went (`to_*` codes), and with the solving Chrome's cookies (`jar_status`).
+    Public: codes only."""
     from datetime import date, timedelta
     import logs
     import main
@@ -1135,6 +1168,12 @@ def _reuse(url, ua, where):
             f.write(ua + '\n')
     with open(CALENDAR_URL_CACHE, 'w') as f:
         f.write(url + '\n')
+    jar_status = None
+    if jar_text:
+        with bh.session_jar('reuse') as (jar, c):
+            with open(jar, 'w') as f:
+                f.write(jar_text)
+            jar_status = c('GET', url, retry=False)[0]
     with bh.session_jar('reuse') as (jar, c):
         status, _body, loc = c('GET', url, retry=False)
     path = (loc or '').split('?')[0]
@@ -1145,7 +1184,7 @@ def _reuse(url, ua, where):
     first = (date.today().replace(day=1) + timedelta(days=40)).replace(day=1).isoformat()
     with bh.session_jar('reuse') as (jar, c):
         opened, _auth, _s = bh._open_calendar_session(c, jar, url, first, '[reuse]', 'reuse', check_availability=False)
-    logs.public('probe_reuse', how=where, ok=int(bool(check)), outcome=opened, status=status, why=to)
+    logs.public('probe_reuse', how=where, ok=int(bool(check)), outcome=opened, status=status, why=to, jar_status=jar_status)
 
 
 def probe_reuse(sealed):
@@ -1161,8 +1200,8 @@ def probe_reuse(sealed):
     if not hmac.compare_digest(tag, _seal(key, nonce, plain)[1]):
         logs.public('probe_reuse', outcome='bad_seal')
         return
-    url, _, ua = plain.decode().partition('\n')
-    _reuse(url, ua, 'remote')
+    url, ua, jar = (plain.decode().split('\n', 2) + ['', ''])[:3]
+    _reuse(url, ua, 'remote', jar)
 
 
 if __name__ == '__main__':
