@@ -119,7 +119,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: food-data/scripts
-      # exit 4: the pages no longer parse (update the fixtures and parsers, bump PARSER_VERSION); nothing else runs
+      # exit 4: the pages no longer parse (update the fixtures and parsers, bump PARSER_VERSION); 1: none of a shape's
+      # CANARY products live (pick new ones); 3: the site's errors. Nothing else runs. A canary gone or changed alone is
+      # a warning (the run's annotations): another is asked (kalori_scrape.py check_canary).
       - name: Canary
         id: canary
         if: steps.fresh.outputs.tag == ''

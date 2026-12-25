@@ -374,8 +374,10 @@ def outcome(env, exits):
     if e('CANARY') == 'failure':
         if e('CANARY_CODE') == '4':
             add('drift', 'canary: layout drift (exit 4)')
-        else:
-            add('crash', 'canary failed (exit %s)' % (e('CANARY_CODE') or '?'))
+        else:   # (kalori_scrape.py check_canary: 1 none of a shape's CANARY products live, 3 the site's errors)
+            add('crash', {'1': 'canary: no live canary product of a shape, CANARY needs new ones (exit 1)',
+                          '3': "canary: the site's errors or the network (exit 3)"}.get(
+                e('CANARY_CODE'), 'canary failed (exit %s)' % (e('CANARY_CODE') or '?')))
     if e('SETUP') == 'failure':
         add('crash', 'setup failed (the wip tag, the seed release or the sitemap)')
     for code, reason, text in (('4', 'drift', 'layout drift (exit 4)'), ('5', 'nonut', 'the no-nutrition cap (exit 5)'),

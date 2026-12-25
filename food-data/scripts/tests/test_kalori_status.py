@@ -810,6 +810,11 @@ class Outcome(unittest.TestCase):
         o = self.out({}, CANARY='failure', CANARY_CODE='4', **skipped)
         self.assertEqual((o['result'], o['reasons'], o['text']), ('failed', ['drift'], 'canary: layout drift (exit 4)'))
         self.assertEqual(self.out({}, CANARY='failure', CANARY_CODE='', **skipped)['text'], 'canary failed (exit ?)')
+        o = self.out({}, CANARY='failure', CANARY_CODE='1', **skipped)   # every canary of a shape gone: not drift
+        self.assertEqual((o['reasons'], o['text']), (['crash'], 'canary: no live canary product of a shape, CANARY '
+                                                                'needs new ones (exit 1)'))
+        self.assertEqual(self.out({}, CANARY='failure', CANARY_CODE='3', **skipped)['text'],
+                         "canary: the site's errors or the network (exit 3)")
 
     def test_a_retried_round_and_the_last(self):
         partial = {**NOT_RUN, 'SHARDS': '[2,4]', 'ATTEMPT': '3'}

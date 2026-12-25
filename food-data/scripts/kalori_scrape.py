@@ -3,7 +3,7 @@
 (stdlib only) run by .github/workflows/kalori-scrape.yml, its output kalori_convert.py's input.
 
 Usage (from the repo root): python3 -I food-data/scripts/kalori_scrape.py <command> ...
-  canary                   the shops index, a listing, a product with 推定 badges and a drink page still parse
+  canary                   the shops index, a listing and a product of each table shape (CANARY) still parse
   sitemap --out F          the sitemap's ja product lastmods -> F, {"shop/id": lastmod}
   shard N --shards 20 --total-rate R --budget-minutes M --since ISO --sitemap F --state state-N.json
         --data shard-N.jsonl.gz [--only-shops a,b] [--max-requests K] [--refetch-before ISO] [--recheck-no-nutrition]
@@ -36,13 +36,15 @@ A page without the table: its kcal in the title is layout drift (nothing recorde
 meta description (the site hides an all-zero table: 0 kcal teas) make a record with `table: false` and every est
 true; else a final no-nutrition, its title kept.
 
-Exit codes: 0 done, or the budget or --max-requests reached (resumed next run); 1 a crash, or coverage incomplete
-(--strict) or broken; 2 MAX_429 HTTP 429s; 3 MAX_NET_ERRORS network errors in a row; 4 layout drift (the canary, a
-listing page 1 without a product link, DRIFT_STREAK drift pages in a row, no record in the first FIRST_FETCHES pages):
-this run's failure and no-nutrition marks undone; 5 more new no-nutrition marks than max(25, 2% of the fetches),
-undone; 6 a diff over its limits. A shard's state and data are saved whatever stops it (signals too).
+Exit codes: 0 done, or the budget or --max-requests reached (resumed next run); 1 a crash, coverage incomplete
+(--strict) or broken, or no live canary of a shape; 2 MAX_429 HTTP 429s; 3 MAX_NET_ERRORS network errors in a row (the
+canary: one, or the site's errors); 4 layout drift (the canary, a listing page 1 without a product link, DRIFT_STREAK
+drift pages in a row, no record in the first FIRST_FETCHES pages): this run's failure and no-nutrition marks undone;
+5 more new no-nutrition marks than max(25, 2% of the fetches), undone; 6 a diff over its limits. A shard's state and
+data are saved whatever stops it (signals too).
 """
-import argparse, glob, gzip, http.client, json, os, re, shutil, signal, sys, time, urllib.error, urllib.request, zlib
+import argparse, glob, gzip, http.client, json, os, re, shutil, signal, sys, time, urllib.error, urllib.parse
+import urllib.request, zlib
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
@@ -61,14 +63,18 @@ FIRST_FETCHES = 30      # product pages (200s) a run may answer without one reco
 NO_NUTRITION_MIN, NO_NUTRITION_SHARE = 25, 0.02   # new no-nutrition marks a run: over max(25, 2% of fetches)
 # Bump when parsing changes: failures and no-nutrition marks from an older parser are retried; records too when the
 # change alters what a page with a table gives (then RECORDS_FROM = PARSER_VERSION). 3: values of table-less pages.
-PARSER_VERSION = 3
+# 4: an all-estimated table's one header badge, a 「—」 cell no row (kalori.jp, between 12-16 and 12-22; a page from
+# before gave 3 the same).
+PARSER_VERSION = 4
 RECORDS_FROM = 2        # records from this parser on stand; a line without `parser` is 2's (the test repo's scraper)
 NO_NUTRITION = 'no nutrition published'
 MAX_CHANGED, MAX_MISSING = 0.15, 0.05   # diff: the share of old products with changed values / gone or missing
-# canary pages (a gone one, 404/410, is skipped: the product ended, not drift): a product with 推定 badges, a drink
-CANARY_LISTING = 'fujisoba'
-CANARY_EST = ('fujisoba', '2764908')
-CANARY_DRINK = ('starbucks', '3106035')
+# The canary's products by their table's shape (check_canary): 'est' every value a 推定, 'mixed' some (an official
+# kcal), 'official' none; each a core item of a chain whose menu all shows that shape (kalori.jp, 2026-12-25).
+CANARY = {'est': (('fujisoba', '2764908'), ('sukesan-udon', '3854956'), ('yakiniku-king', '8056513')),
+          'mixed': (('sushiro', '1800'), ('sagami', '3337689'), ('yumean', '8056933')),
+          'official': (('hottomotto', '4372'), ('yayoi-ken', '3835'), ('starbucks', '3106035'))}
+CANARY_LISTING = 'fujisoba'   # the listing it reads (else the first canary shop on the index, else the index's first)
 
 LDJSON = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 SHOP_CRUMB = re.compile(r'/ja/shops/[^/]+/products/$')   # the breadcrumb's shop: its listing
@@ -80,10 +86,16 @@ SHOP_SECTION = re.compile(r'data-shop-category-section="([^"]+)"')
 PRODUCT_PATH = re.compile(r'/ja/shops/([^/]+)/products/(\d+)/$')
 LISTING_PRODUCT_LINK = re.compile(r'/ja/shops/([^/"]+)/products/(\d+)/')
 PAGE_LINK = re.compile(r'/products/page/(\d+)/')
-ROW = re.compile(r'>\s*(カロリー|タンパク質|脂質|炭水化物|糖質|食物繊維|塩分)\s*<(.*?)(?:kcal|g)\s*<', re.S)
+ROW_LABELS = 'カロリー|タンパク質|脂質|炭水化物|糖質|食物繊維|塩分'
+# a row: its label, then its value and unit within its element, never past a </div> or the next label (a cell showing
+# 「—」, since ~12-20 drawn where a row was left out, is no row: else its label took the next cell's value)
+ROW = re.compile(r'>\s*(%s)\s*<((?:(?!</div>|>\s*(?:%s)\s*<).)*?)(?:kcal|g)\s*<' % (ROW_LABELS, ROW_LABELS), re.S)
 ROW_KEY = {'カロリー': 'kcal', 'タンパク質': 'p', '脂質': 'f', '炭水化物': 'c', '糖質': 'sugar', '食物繊維': 'fiber',
            '塩分': 'salt'}
 EST_BADGE = 'title="AIによる推定値"'   # the similar-products cards' badge says 推定値です: not matched
+# an all-estimated table: one header row before its first (a badge, 「この表の値はすべて AI の推定です」), no row's own
+ALL_EST = re.compile(r'data-testid="nutrition-all-estimated"|この表の値はすべて\s*AI\s*の推定')
+ALL_EST_SPAN = 1500     # chars before the first row it's looked for in (~530 on the 12-25 pages)
 GENRE = re.compile(r'href="/ja/shops/[^/"]+/products/\?genre=([a-z0-9-]+)"')
 IMAGE_ID = re.compile(r'/generated/(?:g/)?(\d+)\.webp$')
 NUM = re.compile(r'-?\d+(?:\.\d+)?')
@@ -141,30 +153,36 @@ def _num(s):
 
 
 def parse_nutrient_table(html):
-    """{key: (shown value or None, 推定 badge?)} for the rows the page shows. The table starts at its first カロリー row
-    (not at この商品: the chart legend before it says it, an ended page doesn't)."""
+    """{key: (shown value or None, 推定?)} for the rows the page shows. The table starts at its first カロリー row
+    (not at この商品: the chart legend before it says it, an ended page doesn't). 推定: the row's badge, or the
+    all-estimated header just before the table (since ~12-20 such a table's rows carry none)."""
     first = next((m.start() for m in ROW.finditer(html) if m.group(1) == 'カロリー'), None)
     if first is None:
         return {}
+    every = bool(ALL_EST.search(html, max(0, first - ALL_EST_SPAN), first))
     rows = {}
     for m in ROW.finditer(html[first - 1:first + 8000]):
         key = ROW_KEY[m.group(1)]
         if key not in rows:
             vals = NUM.findall(re.sub(r'<[^>]+>', ' ', m.group(2)))
-            rows[key] = (float(vals[-1]) if vals else None, EST_BADGE in m.group(2))
+            rows[key] = (float(vals[-1]) if vals else None, every or EST_BADGE in m.group(2))
     return rows
 
 
-def menu_item(html):
-    """The MenuItem (or Product) JSON-LD block, None without one."""
+def ld_blocks(html):
+    """The page's JSON-LD objects, in order (a block that doesn't parse skipped)."""
     for m in LDJSON.finditer(html):
         try:
             b = json.loads(m.group(1))
         except ValueError:
             continue
-        if isinstance(b, dict) and b.get('@type') in ('MenuItem', 'Product'):
-            return b
-    return None
+        if isinstance(b, dict):
+            yield b
+
+
+def menu_item(html):
+    """The MenuItem (or Product) JSON-LD block, None without one."""
+    return next((b for b in ld_blocks(html) if b.get('@type') in ('MenuItem', 'Product')), None)
 
 
 def title_of(html):
@@ -193,15 +211,20 @@ def shop_name_of(item, html=''):
     offer = offers[0] if isinstance(offers, list) and offers else offers
     seller = offer.get('seller') if isinstance(offer, dict) else None
     names = [item.get('menuAddOn'), seller.get('name') if isinstance(seller, dict) else None]
-    for m in LDJSON.finditer(html):
-        try:
-            b = json.loads(m.group(1))
-        except ValueError:
-            continue
-        if isinstance(b, dict) and b.get('@type') == 'BreadcrumbList':
+    for b in ld_blocks(html):
+        if b.get('@type') == 'BreadcrumbList':
             names += [e.get('name') for e in b.get('itemListElement') or []
                       if isinstance(e, dict) and SHOP_CRUMB.search(str(e.get('item') or ''))]
     return next((n.strip() for n in names if isinstance(n, str) and n.strip()), None)
+
+
+def ld_values(item):
+    """{kcal, p, f, c, fiber, salt (from its sodium mg)} the JSON-LD's nutrition states, None each it lacks."""
+    nut = item.get('nutrition') or {}
+    sodium = _num(nut.get('sodiumContent'))
+    return {'kcal': _num(nut.get('calories')), 'p': _num(nut.get('proteinContent')), 'f': _num(nut.get('fatContent')),
+            'c': _num(nut.get('carbohydrateContent')), 'fiber': _num(nut.get('fiberContent')),
+            'salt': None if sodium is None else round(sodium / SODIUM_PER_SALT_G, 2)}
 
 
 def product_fields(html, item, rows=None):
@@ -209,15 +232,9 @@ def product_fields(html, item, rows=None):
     each {v, est}, the value the JSON-LD's (exact; salt from sodium mg) unless it has none or disagrees; without a
     table the tableless_values, all est."""
     rows = parse_nutrient_table(html) if rows is None else rows
-    nut = item.get('nutrition') or {}
     nutrients = {}
     if rows:
-        ld = {'kcal': _num(nut.get('calories')), 'p': _num(nut.get('proteinContent')),
-              'f': _num(nut.get('fatContent')), 'c': _num(nut.get('carbohydrateContent')),
-              'fiber': _num(nut.get('fiberContent'))}
-        sodium = _num(nut.get('sodiumContent'))
-        if sodium is not None:
-            ld['salt'] = round(sodium / SODIUM_PER_SALT_G, 2)
+        ld = ld_values(item)
         for k, (shown, est) in rows.items():
             v = ld.get(k)
             if v is None or (k == 'salt' and shown is not None and abs(v - shown) > 0.06):
@@ -388,6 +405,7 @@ class Http:
         self.deadline = None if budget_s is None else time.monotonic() + budget_s
         self.next_at = 0.0
         self.n = self.n429 = self.net_streak = 0
+        self.url = None   # the last answer's URL: a redirect's target (the canary tells a product sent elsewhere)
 
     def get(self, path):
         """(status, text), None on a network error; raises Stop on the budget, the cap or a limit."""
@@ -400,15 +418,15 @@ class Http:
             time.sleep(wait)
         self.next_at = max(time.monotonic(), self.next_at) + self.interval
         self.n += 1
-        url = path if path.startswith('http') else self.base + path
+        url = self.url = path if path.startswith('http') else self.base + path
         headers = {}
         try:
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=60) as r:
-                    status, body = r.status, r.read()
+                    status, body, self.url = r.status, r.read(), r.geturl()
             except urllib.error.HTTPError as e:
                 with e:   # an error page's body read can time out too: a network error, as below
-                    status, body, headers = e.code, e.read(), e.headers
+                    status, body, headers, self.url = e.code, e.read(), e.headers, e.geturl() or url
         except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             self.net_streak += 1
             self.log('  net error %s: %s' % (url, type(e).__name__))
@@ -796,41 +814,149 @@ def run_shard(a, log=print):
 
 
 # ---------- canary ----------
+def table_shape(fields):
+    """A record's table: 'est' every value shown a 推定, 'official' none, 'mixed' some; None without one."""
+    est = [n['est'] for n in fields['nutrients'].values()] if fields['table'] else []
+    return ('est' if all(est) else 'mixed' if any(est) else 'official') if est else None
+
+
+def faq_shape(html):
+    """What the page's FAQ (its FAQPage JSON-LD) answers to この栄養成分は公式の値ですか, as a table_shape: 'est' (no
+    official values), 'mixed' (一部), 'official'; None when it doesn't say."""
+    for b in ld_blocks(html):
+        if b.get('@type') != 'FAQPage':
+            continue
+        for q in b.get('mainEntity') or []:
+            if isinstance(q, dict) and '公式の値' in str(q.get('name')):
+                a = q.get('acceptedAnswer')
+                t = str(a.get('text') if isinstance(a, dict) else '')
+                return 'mixed' if '一部' in t else 'est' if '推定' in t else 'official' if '公式' in t else None
+    return None
+
+
+def ld_disagrees(html):
+    """Where a page's table says otherwise than its own JSON-LD: each value the JSON-LD states over 0 (0 is its word
+    for none) the table must show alike (salt within 0.06 g, the rest 1 % or 0.15): a row lost or shifted."""
+    rows, out = parse_nutrient_table(html), []
+    for k, v in ld_values(menu_item(html) or {}).items():
+        shown = rows.get(k, (None,))[0]
+        if v and (shown is None or abs(shown - v) > (0.06 if k == 'salt' else max(0.15, 0.01 * v))):
+            out.append('%s %s, its JSON-LD %g' % (k, 'not shown' if shown is None else '%g' % shown, v))
+    return out
+
+
 def check_canary(http, log=print):
-    """0 when the index (shops in categories), a listing (a total, links), a product with 推定 badges and a drink's
-    table and shop name parse; 4 (drift) or 3 (network) else. A canary product gone (404) is skipped, not drift."""
+    """0 when the shops index (shops in categories), a listing (its total, links) and a product page of each table
+    shape (CANARY) parse; else 4 layout drift, 3 network or the site's errors, 1 no live canary of a shape (CANARY
+    needs new ones). A shape's products are asked in order until one shows it. One gone (404, 410, sent elsewhere) is
+    warned and stood in for by the first other product its shop lists (one in another shape skipped); one showing
+    another shape is a strike unless its FAQ says that shape too (the item changed: warned), as is a page without a
+    record or whose table disagrees with its JSON-LD (a row lost or shifted). Two strikes, or a shape none shows after
+    one, is drift: kalori.jp changed its pages."""
+    pages = {}
+
     def page(path):
-        r = http.get(path)
-        if r is None:
-            raise Stop('network error on %s' % path, 3)
-        return r
-    status, html = page('/ja/shops/')
+        """(status, html, where it was sent or None), once a path."""
+        if path not in pages:
+            r = http.get(path)
+            if r is None:
+                raise Stop('network error on %s' % path, 3)
+            sent = urllib.parse.urlsplit(http.url or path).path
+            pages[path] = r + (sent if sent != path else None,)
+        return pages[path]
+
+    def warn(msg):
+        log('::warning::canary: ' + msg)
+
+    status, html, _ = page('/ja/shops/')
     shops, cats = parse_shops_index(html), parse_shop_categories(html)
     if status != 200 or len(shops) < 2 or not cats:
-        log('canary: shops index (HTTP %d): %d shops, %d in categories' % (status, len(shops), len(cats)))
-        return 4
-    slug = CANARY_LISTING if CANARY_LISTING in shops else shops[0]
-    status, html = page(listing_path(slug))
-    expected, ids, _ = parse_listing(html, slug) if status == 200 else (None, set(), 1)
-    if not expected or not ids:
-        log('canary: listing %s (HTTP %d): total %s, %d ids' % (slug, status, expected, len(ids)))
-        return 4
-    checked = []
-    for (s, pid), need_est in ((CANARY_EST, True), (CANARY_DRINK, False)):
-        status, html = page(product_path(s, pid))
-        if status in GONE:
-            log('canary: %s/%s gone (HTTP %d), skipped' % (s, pid, status))
+        log('::error::canary: shops index (HTTP %d): %d shops, %d in categories' % (status, len(shops), len(cats)))
+        return 4 if status == 200 else 3
+    listing = None
+    for slug in dict.fromkeys([CANARY_LISTING] + [s for pool in CANARY.values() for s, _ in pool] + shops[:1]):
+        if slug not in shops:
             continue
-        kind, what = classify(html) if status == 200 else ('failed', 'HTTP %d' % status)
-        if kind != 'record' or not what['table'] or not what['shop_name'] \
-                or need_est and not any(n['est'] for n in what['nutrients'].values()):
-            log('canary: %s/%s: %s' % (s, pid, what if kind != 'record' else 'no table, shop name or 推定 badge'))
+        status, html, sent = page(listing_path(slug))
+        if status != 200 or sent:
+            warn('listing %s: HTTP %d%s, skipped' % (slug, status, ', sent to %s' % sent if sent else ''))
+            continue
+        expected, ids, _ = parse_listing(html, slug)
+        if not expected or not ids:
+            log('::error::canary: layout drift: listing %s: total %s, %d ids' % (slug, expected, len(ids)))
             return 4
-        checked.append('%s/%s %s kcal' % (s, pid, what['nutrients']['kcal']['v']))
-    if not checked:
-        log('canary: both canary products gone; update CANARY_EST / CANARY_DRINK')
+        listing = '%s 全%d品' % (slug, expected)
+        break
+    if listing is None:
+        log('::error::canary: no canary listing answers')
+        return 3
+
+    def look(shop, pid):
+        """('gone' | 'error' | 'broken' | the page's table_shape, what it says, its FAQ's shape)."""
+        status, html, sent = page(product_path(shop, pid))
+        if status in GONE or sent:
+            return 'gone', 'sent to %s' % sent if sent else 'HTTP %d' % status, None
+        if status != 200 or not html.strip():
+            return 'error', 'HTTP %d%s' % (status, '' if html.strip() else ', empty'), None
+        kind, what = classify(html)
+        if kind != 'record' or not what['shop_name'] or 'kcal' not in what['nutrients']:
+            return 'broken', what if kind != 'record' else 'no shop name or kcal', None
+        off = ld_disagrees(html) if what['table'] else []
+        if off:
+            return 'broken', 'the table disagrees with its JSON-LD: ' + ', '.join(off), None
+        return table_shape(what), what, faq_shape(html)
+
+    def stand_in(shop, pid):
+        """The first other product the shop's listing links, None."""
+        status, html, sent = page(listing_path(shop))
+        if status == 200 and not sent:
+            return next((p for s, p in LISTING_PRODUCT_LINK.findall(html) if s == shop and p != pid), None)
+        return None
+
+    strikes, checked, failed = [], [], {}
+    for shape, pool in CANARY.items():
+        tried = []
+        for shop, pid in pool:
+            got, what, faq = look(shop, pid)
+            if got == 'gone':
+                alt = stand_in(shop, pid)
+                warn('%s/%s gone (%s): %s' % (shop, pid, what, 'its stand-in %s/%s' % (shop, alt) if alt
+                                                 else 'no stand-in'))
+                pid, (got, what, faq) = alt, look(shop, alt) if alt else ('gone', None, None)
+                if got != shape:   # (its shape a guess, its shop's: nothing told by another)
+                    tried.append(got if got in ('gone', 'error') else 'unlike')
+                    continue
+            key = key_of(shop, pid)
+            if got == shape:
+                checked.append('%s %s %g kcal' % (shape, key, what['nutrients']['kcal']['v']))
+                break
+            if got == 'error':
+                warn('%s: %s' % (key, what))
+            elif got not in ('broken', None) and faq == got:
+                warn('%s shows %s values, as its FAQ says (expected %s): the item changed; replace it in CANARY'
+                     % (key, got, shape))
+                got = 'changed'
+            else:
+                strikes.append('%s: %s' % (key, what if got == 'broken' else '%s values (expected %s), its FAQ says %s'
+                                           % (got or 'no table', shape, faq or 'nothing')))
+                warn('strike %d, %s' % (len(strikes), strikes[-1]))
+                got = 'strike'
+            tried.append(got)
+            if len(strikes) >= 2:
+                break
+        else:
+            failed[shape] = tried
+        if len(strikes) >= 2:
+            break
+    if len(strikes) >= 2 or any('strike' in t for t in failed.values()):
+        log('::error::canary: layout drift (the pages no longer parse as they did: the parser, its fixtures): %s'
+            % '; '.join(strikes))
         return 4
-    log('canary ok: %d shops, %s 全%d品, %s' % (len(shops), slug, expected, ', '.join(checked)))
+    if failed:
+        log('::error::canary: no live canary for %s (%s): pick live ones for CANARY' % (
+            ', '.join(failed), '; '.join('%s %s' % (s, ', '.join(t)) for s, t in failed.items())))
+        return 3 if any('error' in t for t in failed.values()) else 1
+    log('canary ok: %d shops, %s; %s' % (len(shops), listing, ', '.join(checked)))
     return 0
 
 

@@ -6,7 +6,9 @@ Fixtures (kalori.jp, 2026-11-14), scripts, styles, classes and most of the page 
 shops_index (3 category sections), listing_p1 / listing_last / listing_404 (名代富士そば, 25 products on 2 pages),
 product_normal (推定 badges), product_drink (スターバックス, no badges), product_ended (販売終了かも？),
 product_zero (a 0 kcal tea: no table, values in the JSON-LD and meta); product_nonut is derived, a real tea page with
-its values taken out: none of the 9 old no-nutrition pages checked shows nothing at all.
+its values taken out: none of the 9 old no-nutrition pages checked shows nothing at all. The layout since ~12-20
+(2026-12-25, trimmed alike; its JSON-LD at the body's end): product_allest (資さんうどん: an all-estimated table, one
+header badge and none a row; 糖質, 食物繊維 「—」), product_mixed (夢庵: an official kcal and salt, the rest 推定).
 """
 import contextlib, gzip, io, json, os, re, shutil, signal, sys, tempfile, threading, unittest, urllib.error
 from datetime import datetime, timedelta, timezone
@@ -79,6 +81,60 @@ class Parsers(unittest.TestCase):
         self.assertEqual(f['nutrients']['kcal']['v'], 368.0)
         self.assertEqual(f['nutrients']['salt']['v'], 0.7)   # 275 mg sodium / 393.4
         self.assertEqual(f['genre'], 'coffee')
+
+    def test_all_estimated_header(self):
+        """Since ~12-20 an all-estimated table carries one header badge, no row its own (the canary's exit 4 from
+        12-22: every value read as official)."""
+        kind, f = K.classify(fixture('product_allest.html'))
+        self.assertEqual(kind, 'record')
+        self.assertEqual(f['nutrients'], {k: {'v': v, 'est': True} for k, v in
+                                          (('kcal', 280.0), ('p', 8.0), ('f', 1.0), ('c', 60.0), ('salt', 4.5))})
+        self.assertEqual((f['name'], f['shop_name'], f['genre'], f['image_id'], f['ended'], f['table']),
+                         ('かけうどん', '資さんうどん', 'noodle', 45654, False, True))
+        header = re.compile(r'<div data-testid="nutrition-all-estimated">.*?</div>', re.S)
+        bare = header.sub('', fixture('product_allest.html'))   # what 3 saw
+        self.assertFalse(any(n['est'] for n in K.classify(bare)[1]['nutrients'].values()))
+        # its sentence alone says it too; after the table (a card, a note) it says nothing of this one
+        self.assertTrue(K.classify(header.sub('<p>この表の値はすべて AI の推定です</p>', fixture('product_allest.html')))
+                        [1]['nutrients']['kcal']['est'])
+        late = fixture('product_mixed.html').replace('</main>', '<p>この表の値はすべて AI の推定です</p></main>')
+        self.assertFalse(K.classify(late)[1]['nutrients']['kcal']['est'])
+
+    def test_dash_cells(self):
+        """A 「—」 cell (since ~12-20 drawn for a row left out) is no row, never the next cell's value."""
+        h = fixture('product_allest.html')
+        self.assertEqual(sorted(K.parse_nutrient_table(h)), ['c', 'f', 'kcal', 'p', 'salt'])   # 糖質, 食物繊維 「—」
+        sugar = h.replace('<span> 糖質 </span> <span> — </span>', '<span> 糖質 </span> <span> 3.0g </span>')
+        self.assertEqual({k: v for k, (v, _) in K.parse_nutrient_table(sugar).items() if k in ('sugar', 'fiber', 'salt')},
+                         {'sugar': 3.0, 'salt': 4.5})
+        # the last cell 「—」 too: nothing from past the table (a similar product's card)
+        last = h.replace('<span> 4.5g </span>', '<span> — </span>').replace(
+            '</main>', '<div><span>630<!-- -->kcal</span></div></main>')
+        self.assertEqual(sorted(K.parse_nutrient_table(last)), ['c', 'f', 'kcal', 'p'])
+
+    def test_new_layout_mixed(self):
+        kind, f = K.classify(fixture('product_mixed.html'))
+        self.assertEqual(kind, 'record')
+        self.assertEqual({k: (n['v'], n['est']) for k, n in f['nutrients'].items()},
+                         {'kcal': (765.0, False), 'p': (28.0, True), 'f': (29.0, True), 'c': (97.0, True),
+                          'sugar': (92.0, True), 'fiber': (5.0, True), 'salt': (5.5, False)})
+        self.assertEqual((f['shop_name'], f['genre'], f['image_id']), ('夢庵', 'set-meal', 139403))
+
+    def test_shapes_faq_and_json_ld(self):
+        for name, shape, faq in (('product_allest.html', 'est', 'est'), ('product_mixed.html', 'mixed', 'mixed'),
+                                 ('product_normal.html', 'est', None), ('product_drink.html', 'official', None),
+                                 ('product_zero.html', None, None)):
+            h = fixture(name)
+            self.assertEqual((K.table_shape(K.classify(h)[1]), K.faq_shape(h), K.ld_disagrees(h)), (shape, faq, []),
+                             name)
+        official = fixture('product_mixed.html').replace(
+            '一部の項目は夢庵の公式の値、「推定」と表示した項目は AI による推定値です。', '夢庵が公式に公開している栄養成分の値です。')
+        self.assertEqual(K.faq_shape(official), 'official')
+        # the pattern before (a label's value searched past its cell): 糖質 took 塩分's 4.5, 塩分 lost
+        before = re.compile(r'>\s*(カロリー|タンパク質|脂質|炭水化物|糖質|食物繊維|塩分)\s*<(.*?)(?:kcal|g)\s*<', re.S)
+        with mock.patch.object(K, 'ROW', before):
+            self.assertEqual(K.parse_nutrient_table(fixture('product_allest.html'))['sugar'][0], 4.5)
+            self.assertEqual(K.ld_disagrees(fixture('product_allest.html')), ['salt not shown, its JSON-LD 4.5'])
 
     def test_ended(self):
         kind, f = K.classify(fixture('product_ended.html'))
@@ -461,6 +517,7 @@ class Site:
         lst = re.sub(r'<a href="/ja/shops/fujisoba/products/\d+/">[^<]*</a>', '', fixture('listing_p1.html'))
         self.listing = re.sub(r'<a href="/ja/shops/fujisoba/products/page/\d+/"[^>]*>.*?</a>', '', lst, flags=re.S)
         self.normal, self.zero, self.nonut = (fixture('product_%s.html' % k) for k in ('normal', 'zero', 'nonut'))
+        self.new = {k: fixture('product_%s.html' % k) for k in ('allest', 'mixed')}   # the layout since ~12-20
         self.missing = fixture('listing_404.html')
 
     def index(self):
@@ -490,6 +547,8 @@ class Site:
             return None
         if p['kind'] in ('zero', 'nonut'):
             return (self.zero if p['kind'] == 'zero' else self.nonut).replace('kaldi', slug)
+        if p['kind'] in self.new:
+            return self.new[p['kind']]
         head, body = self.normal.split('</head>', 1)
         body = body.replace('かけそば(うどん)', p['name']).replace('fujisoba', slug)
         body = body.replace('<span> 310 kcal </span>', '<span> %d kcal </span>' % p['kcal'])
@@ -546,6 +605,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         if status == 429:
             self.send_header('Retry-After', self.server.site.retry_after)
+        if 300 <= status < 400:   # a redirect: its body the target
+            self.send_header('Location', body)
         self.end_headers()
         self.wfile.write(data)
 
@@ -881,22 +942,123 @@ class FakeSite(unittest.TestCase):
         self.assertEqual(sorted(r['id'] for r in self.lines()),
                          ['101', '102', '103', '104', '105', '106', '201', '202'])
 
+    def test_new_layout_crawl(self):
+        """The layout since ~12-20 crawled: an all-estimated table all 推定 (「—」 cells no rows), a mixed one some."""
+        self.add('udon-ya', '301', kind='allest')
+        self.add('udon-ya', '302', kind='mixed')
+        self.assertEqual(self.scrape(), 0, self.log)
+        got = {r['id']: r for r in self.lines()}
+        self.assertEqual({k: n['est'] for k, n in got['301']['nutrients'].items()},
+                         dict.fromkeys(('kcal', 'p', 'f', 'c', 'salt'), True))
+        self.assertEqual((K.table_shape(got['302']), got['302']['nutrients']['salt']), ('mixed', {'v': 5.5, 'est': False}))
+
+    # ---------- the canary ----------
+    STAND_IN = '2764932'   # listing_p1's first product: a gone canary's stand-in in its shop
+
+    def canary_index(self, shops):
+        return fixture('shops_index.html').replace('</section>', ''.join(
+            '<a href="/ja/shops/%s/products/">%s</a>' % (s, s) for s in shops) + '</section>', 1)
+
+    def canary(self, change=None):
+        """K.main(['canary']) on a kalori.jp of the canary's pages: the index with every canary shop, each its listing
+        (listing_p1's), each CANARY product (and its stand-in) a page of its shape (est the all-estimated header, mixed,
+        official the drink); `change` {path: (status, body), or None: no page} -> (code, log, paths asked)."""
+        shops = list(dict.fromkeys(s for pool in K.CANARY.values() for s, _ in pool))
+        like = {'est': fixture('product_allest.html'), 'mixed': fixture('product_mixed.html'),
+                'official': fixture('product_drink.html')}
+        pages = {'/ja/shops/': (200, self.canary_index(shops))}
+        for shape, pool in K.CANARY.items():
+            for s, pid in pool:
+                pages[K.listing_path(s)] = (200, fixture('listing_p1.html').replace('fujisoba', s))
+                pages[K.product_path(s, pid)] = pages[K.product_path(s, self.STAND_IN)] = (200, like[shape])
+        pages.update(change or {})
+        hits, log = [], []
+        self.site.answer = lambda p: hits.append(p) or pages.get(p) or (404, fixture('listing_404.html'))
+        return K.main(['canary'], log=log.append), log, hits
+
     def test_canary(self):
-        idx = fixture('shops_index.html').replace('</section>', '<a href="/ja/shops/fujisoba/products/">x</a></section>', 1)
-        pages = {'/ja/shops/': idx, '/ja/shops/fujisoba/products/': fixture('listing_p1.html'),
-                 '/ja/shops/fujisoba/products/2764908/': fixture('product_normal.html'),
-                 '/ja/shops/starbucks/products/3106035/': fixture('product_drink.html')}
-        self.site.answer = lambda p: (200, pages[p]) if p in pages else (404, '')
-        self.assertEqual(K.main(['canary'], log=self.log.append), 0, self.log)
-        pages['/ja/shops/starbucks/products/3106035/'] = without_table(fixture('product_drink.html'))
-        self.assertEqual(K.main(['canary'], log=self.log.append), 4)
-        pages['/ja/shops/starbucks/products/3106035/'] = nameless(fixture('product_drink.html'))
-        self.assertEqual(K.main(['canary'], log=self.log.append), 4)                    # no shop name
-        pages['/ja/shops/starbucks/products/3106035/'] = fixture('product_drink.html')
-        pages['/ja/shops/fujisoba/products/2764908/'] = fixture('product_drink.html')   # no 推定 badge
-        self.assertEqual(K.main(['canary'], log=self.log.append), 4)
-        del pages['/ja/shops/fujisoba/products/2764908/']   # gone: skipped
-        self.assertEqual(K.main(['canary'], log=self.log.append), 0)
+        """A product page of each shape that shows it: 0, in 5 requests (the index, a listing, 3 products)."""
+        code, log, hits = self.canary()
+        self.assertEqual(code, 0, log)
+        self.assertEqual(hits, ['/ja/shops/', '/ja/shops/fujisoba/products/'] + [
+            K.product_path(*pool[0]) for pool in K.CANARY.values()])
+        self.assertEqual([l for l in log if 'canary' in l and not l.startswith('canary ok')], [])
+        idx = self.canary_index([s for pool in K.CANARY.values() for s, _ in pool if s != 'fujisoba'])
+        code, log, hits = self.canary({'/ja/shops/': (200, idx)})   # fujisoba off the index: the next one's listing
+        self.assertEqual((code, hits[1]), (0, '/ja/shops/sukesan-udon/products/'), log)
+
+    def test_canary_drift(self):
+        """The 12-22 failure (the all-estimated header unread: every est page reads official, its FAQ saying est):
+        two strikes, 4, nothing more asked; a row lost to the next cell (the table against its JSON-LD) alike."""
+        est = [K.product_path(*k) for k in K.CANARY['est']]
+        with mock.patch.object(K, 'ALL_EST', re.compile('(?!)')):
+            code, log, hits = self.canary()
+        self.assertEqual((code, hits[2:]), (4, est[:2]), log)
+        self.assertIn('official values (expected est), its FAQ says est', log[-1])
+        before = re.compile(r'>\s*(カロリー|タンパク質|脂質|炭水化物|糖質|食物繊維|塩分)\s*<(.*?)(?:kcal|g)\s*<', re.S)
+        with mock.patch.object(K, 'ROW', before):
+            code, log, _ = self.canary()
+        self.assertEqual(code, 4, log)
+        self.assertIn('salt not shown, its JSON-LD 4.5', log[-1])
+        # pages without a record (the table gone, no shop name) are strikes too
+        code, log, _ = self.canary({est[0]: (200, without_table(fixture('product_normal.html'))),
+                                    est[1]: (200, nameless(fixture('product_normal.html')))})
+        self.assertEqual(code, 4, log)
+
+    def test_canary_item_gone(self):
+        """A canary gone (404, sent elsewhere): warned, its shop's first other listed product stands in; none of a shape
+        left: 1, CANARY needs new ones (never drift)."""
+        (s1, p1), (s2, p2), _ = K.CANARY['est']
+        code, log, hits = self.canary({K.product_path(s1, p1): None})
+        self.assertEqual(code, 0, log)
+        self.assertEqual(hits[2:4], [K.product_path(s1, p1), K.product_path(s1, self.STAND_IN)])
+        self.assertEqual(hits.count(K.listing_path(s1)), 1)   # (the listing read once)
+        self.assertIn('gone (HTTP 404): its stand-in %s/%s' % (s1, self.STAND_IN), ' '.join(log))
+        code, log, hits = self.canary({K.product_path(s1, p1): (301, K.listing_path(s1))})
+        self.assertEqual(code, 0, log)
+        self.assertIn('gone (sent to %s)' % K.listing_path(s1), ' '.join(log))
+        code, log, hits = self.canary({K.product_path(s1, p1): None, K.product_path(s1, self.STAND_IN): None})
+        self.assertEqual(code, 0, log)
+        self.assertIn(K.product_path(s2, p2), hits)
+        # a stand-in in another shape is no strike: its shape was a guess
+        code, log, _ = self.canary({K.product_path(s1, p1): None,
+                                    K.product_path(s1, self.STAND_IN): (200, fixture('product_drink.html'))})
+        self.assertEqual(code, 0, log)
+        gone = {K.product_path(*k): None for k in K.CANARY['est']}
+        gone.update({K.listing_path(s): None for s, _ in K.CANARY['est']})
+        code, log, _ = self.canary(gone)
+        self.assertEqual(code, 1, log)
+        self.assertIn('no live canary for est (est gone, gone, gone)', log[-1])
+
+    def test_canary_item_changed(self):
+        """A canary in another shape its FAQ says too (official values published): warned, no strike; one its FAQ
+        doesn't say: a strike, warned, passing alone; two: drift."""
+        m1, m2 = (K.product_path(*k) for k in K.CANARY['mixed'][:2])
+        official = fixture('product_mixed.html').replace('<span title="AIによる推定値">推定</span>', '').replace(
+            '一部の項目は夢庵の公式の値、「推定」と表示した項目は AI による推定値です。', '夢庵が公式に公開している栄養成分の値です。')
+        code, log, hits = self.canary({m1: (200, official)})
+        self.assertEqual(code, 0, log)
+        self.assertIn(m2, hits)
+        self.assertIn('the item changed', ' '.join(log))
+        self.assertNotIn('strike', ' '.join(log))
+        drink = (200, fixture('product_drink.html'))
+        code, log, _ = self.canary({m1: drink})
+        self.assertEqual(code, 0, log)
+        self.assertIn('strike 1, ', ' '.join(log))
+        code, log, _ = self.canary({m1: drink, K.product_path(*K.CANARY['est'][0]): drink})
+        self.assertEqual(code, 4, log)
+
+    def test_canary_errors(self):
+        """The site's errors (an error status, an empty page, the network) are 3, never drift; an index or listing that
+        answers but doesn't parse is 4."""
+        est = [K.product_path(*k) for k in K.CANARY['est']]
+        self.assertEqual(self.canary({est[0]: (503, 'busy')})[0], 0)   # the next asked
+        self.assertEqual(self.canary({p: (503, 'busy') for p in est[:2]} | {est[2]: (200, '')})[0], 3)
+        self.assertEqual(self.canary({'/ja/shops/': (503, 'busy')})[0], 3)
+        self.assertEqual(self.canary({'/ja/shops/': (200, '<html><title>x</title></html>')})[0], 4)
+        self.assertEqual(self.canary({'/ja/shops/fujisoba/products/': (200, '<html><title>全25品</title></html>')})[0], 4)
+        with mock.patch.object(K.urllib.request, 'urlopen', side_effect=urllib.error.URLError('down')):
+            self.assertEqual(self.canary()[0], 3)
 
 
 class Import(unittest.TestCase):
