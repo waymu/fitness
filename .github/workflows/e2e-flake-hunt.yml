@@ -5,8 +5,9 @@
 # the schedule the backstop, skipping itself after a dispatched run in 20 h; and on demand. It gates nothing and stays
 # green: any test failing even once (or the hunt itself broken) opens or comments on the one `flake` issue with the
 # shards' summaries, worst first (.github/scripts/ops-issue.sh), a clean night closes it. A shard GitHub's macOS pool
-# never gave a machine (or lost before its tests) is hunted once more after the rest (`unacquired`, `hunt-again`); never
-# run, it is `no_machine`.
+# gave no machine (or lost before its tests) is hunted again as soon as that's known, beside the shards still running,
+# twice at most (`unacquired`, `hunt-again`, `unacquired-2`, `hunt-again-2`); never run, it is `no_machine`, its tests
+# named in the issue as not hunted.
 name: e2e flake hunt
 
 on:
@@ -76,6 +77,17 @@ jobs:
           include-hidden-files: true
           compression-level: 0
           retention-days: 1
+      # the shards, planned once by the committed times (scripts/e2e-shards.ts, as the WebKit tier's): each shard's job
+      # runs its list, and the file job names what a shard GitHub gave no machine held (plan.txt: the counts)
+      - run: |
+          mkdir -p shards
+          node scripts/e2e-shards.ts plan 5 shards e2e/timings.json -- --project=webkit --grep-invert "@render|@quarantine" > shards/plan.txt
+          cat shards/plan.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: app/shards
+          retention-days: 1
 
   # (on macOS: Safari's own WebKit; Linux's draws the island at about a frame a second)
   # (120 min: a shard's tests took 30-88 min on GitHub's macOS arm64 VMs, 12-09..12-15, 43 shards: the same ~950 tests,
@@ -109,8 +121,11 @@ jobs:
         with:
           name: site
           path: app
-      # (the shards by the committed times, as the WebKit tier's: scripts/e2e-shards.ts)
-      - run: node scripts/e2e-shards.ts plan 5 shards e2e/timings.json -- --project=webkit --grep-invert "@render|@quarantine"
+      # (the shards: build's plan)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: app/shards
       # (a test 60 s: the VM runs a test 2-3× its Linux time, and it hunts flakes, not speed. The whole run 110 min
       # (--global-timeout): a slow VM's shard stops with its results and traces, the Report step and the `file` job
       # naming it out_of_time, before the job's 120 kill would lose them; 12-16's slowest shard was 104 min at 2 × 3,
@@ -158,22 +173,29 @@ jobs:
           path: app/flake
           retention-days: 3
 
-  # The shards GitHub's macOS arm64 pool never gave a machine: cancelled 15 min to 2 h after queueing with no step run
-  # ("The job was not acquired by Runner of type hosted even after multiple attempts", "Due to capacity constraints, jobs
+  # The shards GitHub's macOS arm64 pool gave no machine: cancelled 15 min to 2 h after queueing with no step run ("The
+  # job was not acquired by Runner of type hosted even after multiple attempts", "Due to capacity constraints, jobs
   # targeting macOS arm64 runners may experience longer queue times"; 1 of 5 on 11-09, 2 on 12-02, 4 on 12-14 and 2 of
-  # them again, 2 on 12-15 after 1 h 51), not the hunt's timeout; or whose machine was lost before their tests ("The
-  # hosted runner lost communication with the server": the tier's 12-18 07:00, shard 4; .github/scripts/no-machine.sh).
-  # Their numbers as a JSON list for hunt-again, [] when every shard ran.
+  # them again, 2 on 12-15 after 1 h 51; on weekdays from 12-21 two or three of five got one, at 19:30 as at the tier's
+  # 10:00 and 22:00, weekends all five), not the hunt's timeout; or whose machine was lost before their tests ("The
+  # hosted runner lost communication with the server": the tier's 12-18 07:00, shard 4). Asked beside the shards, not
+  # after them: .github/scripts/no-machine.sh --retry waits till each has started its tests or ended (~15-20 min: GitHub's
+  # cancel), so hunt-again runs beside the shards that got one, not ~85 min later into the tier's 22:00 (12-24's
+  # hunt-again (1), 20:58-22:10, held one of the 5 macOS jobs the tier's shards waited for). Their numbers as a JSON list
+  # for hunt-again, [] when every shard ran or is under way.
   unacquired:
-    needs: [build, hunt]
+    needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 35
     permissions:
       actions: read
     outputs:
       shards: ${{ steps.find.outputs.shards }}
-    steps:
+    env:
+      WAVE: hunt
+      EXPECT: '[1,2,3,4,5]'
+    steps: &find-unacquired
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -182,12 +204,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          shards=$(.github/scripts/no-machine.sh hunt --only | jq -cs sort) || shards='[]'
+          shards=$(.github/scripts/no-machine.sh hunt --retry) || shards='[]'
           echo "no machine: $shards"
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
-  # Those shards once more (the hunt's steps), the pool freer by now; still none, the file job says no_machine. (Once
-  # only: its jobs run to 120 min, a second round would reach the WebKit tier's 07:00 on the same 5 macOS runners.)
+  # Those shards again (the hunt's steps); still none, once more (hunt-again-2), then the file job says no_machine. Each
+  # pass is asked ~15-20 min after the last (30 at most): the third's jobs start by ~20:05 most nights and end by
+  # ~21:30, clear of the tier's 22:00 (by 22:30 at the very latest: 20:31 and their 120).
   hunt-again:
     needs: unacquired
     if: ${{ !cancelled() && needs.unacquired.outputs.shards != '' && needs.unacquired.outputs.shards != '[]' }}
@@ -204,14 +227,49 @@ jobs:
       E2E_RENDER: none
     steps: *hunt-steps
 
+  # (the shards hunt-again got no machine for, and any of the first pass's that were still queued when unacquired looked
+  # and have ended unrun since)
+  unacquired-2:
+    needs: unacquired
+    if: ${{ !cancelled() && needs.unacquired.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    outputs:
+      shards: ${{ steps.find.outputs.shards }}
+    env:
+      WAVE: hunt-again
+      EXPECT: ${{ needs.unacquired.outputs.shards }}
+    steps: *find-unacquired
+
+  hunt-again-2:
+    needs: unacquired-2
+    if: ${{ !cancelled() && needs.unacquired-2.outputs.shards != '' && needs.unacquired-2.outputs.shards != '[]' }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.unacquired-2.outputs.shards) }}
+    defaults:
+      run:
+        working-directory: app
+    env:
+      E2E_RENDER: none
+    steps: *hunt-steps
+
   # The night's verdict → the `flake` issue: a shard red (a test failed that wasn't the browser crashing), a shard that
   # ran with no verdict or the build broken (hunt_broken), one stopped at its 110 min (out_of_time), one GitHub never
-  # gave a machine that ran its tests (no_machine: .github/scripts/no-machine.sh); all clean closes it. Flakes are the hunt's finds, not its
-  # failure: the job fails on hunt_broken and out_of_time, and on no_machine while the issue says one of the three (nothing ran that could clear it; with
-  # no flake found the title keeps the old reason: "still open from before: ..."); the Jobs page's
-  # strip reads this job, not the run (a cancelled shard fails the run though hunt-again ran it: relay/src/jobs.ts).
+  # gave a machine that ran its tests (no_machine: .github/scripts/no-machine.sh, its tests listed in the body:
+  # .github/scripts/not-run.sh); all clean closes it. Flakes are the hunt's finds, not its failure: the job fails on
+  # hunt_broken and out_of_time, and on a no_machine night while the issue says one of the two that the unrun shards may
+  # still hold (nothing ran that could clear it: app/scripts/flake-why.ts --still-open); a no_machine before, or a
+  # no_machine alone, never (GitHub's pool, not the hunt: from 12-22 that kept the job red three nights though every
+  # shard that ran gave its verdict). The title keeps what may still stand: "still open from before: ...". The Jobs
+  # page's strip reads this job, not the run (a cancelled shard fails the run though hunt-again ran it: relay/src/jobs.ts).
   file:
-    needs: [due, hunt, unacquired, hunt-again]
+    needs: [due, hunt, unacquired, hunt-again, unacquired-2, hunt-again-2]
     if: always() && needs.due.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -242,6 +300,11 @@ jobs:
         with:
           pattern: flake-*
           path: flake
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: plan
+          path: plan
       - name: The flake issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -266,16 +329,23 @@ jobs:
           [ "$none" = 0 ] || why="${why:+$why; }hunt_broken: $none of 5 shards gave no verdict (the hunt: $HUNT)"
           [ "$oot" = 0 ] || why="${why:+$why; }out_of_time: $oot of 5 shards stopped at 110 min, $left tests not run"
           [ "$nm" = 0 ] || why="${why:+$why; }no_machine: $nm of 5 shards (GitHub's macOS pool)"
-          # (no_machine settles nothing: after a hunt_broken or no_machine night the job stays red, and with no flake found
-          # the title keeps the reason a night with machines left, till one settles it)
-          again=
+          # (no_machine settles nothing: the old reasons the unrun shards may hold stand, in the title, and an old
+          # hunt_broken or out_of_time keeps the job red; the rest of tonight's verdict is the shards that ran)
+          again='' notrun=''
+          if [ "$nm" != 0 ]; then
+            # shellcheck disable=SC2086
+            notrun=$(.github/scripts/not-run.sh plan md $unrun) || notrun=
+          fi
           if [ "$nm" != 0 ] && [ "$none" = 0 ]; then
-            open=$(gh issue list --label flake --state open --json title --jq '.[].title | select(startswith("Ops: flake hunt: "))' 2>/dev/null) || open=
-            case $open in *hunt_broken*|*out_of_time*|*no_machine*) again=1 ;; esac
-            prev=$(printf '%s\n' "$open" | head -1 | sed -E 's/^Ops: flake hunt: //; s/^.*; still open from before: //; s/(^|; )no_machine: [^;]*//; s/^; //')
+            open=$(gh issue list --label flake --state open --json title --jq '.[].title | select(startswith("Ops: flake hunt: "))' 2>/dev/null | head -1) || open=
+            prev=$(printf '%s\n' "$open" | sed -E 's/^Ops: flake hunt: //; s/^.*; still open from before: //; s/(^|; )no_machine: [^;]*//; s/^; //')
+            # shellcheck disable=SC2086
+            prev=$(printf '%s' "$prev" | UNTESTED=$(.github/scripts/not-run.sh plan files $unrun) CUT=$([ "${#open}" -lt 120 ] || echo 1) node app/scripts/flake-why.ts --still-open) || true
+            case $prev in *hunt_broken*|*out_of_time*) again=1 ;; esac
             [ "$red" != 0 ] || [ -z "$prev" ] || why="$why; still open from before: $prev"
           fi
-          counts=$(cat flake/flake-*/summary.md 2>/dev/null | head -c 60000) || counts=
+          counts=$(cat flake/flake-*/summary.md 2>/dev/null | head -c 56000) || counts=
+          [ -z "$notrun" ] || counts=$(printf "%s\n\n### Not hunted: GitHub's macOS pool gave no machine\n\n%s\n" "$counts" "$(printf '%s\n' "$notrun" | head -c 4000)")
           WHY=$why COUNTS="${counts:-no summaries}" LOOK="docs/ops/testing.md \"CI\" (\`npm run e2e:flakes\`; quarantine: \`npm run e2e:quarantine\`; no_machine: GitHub's)" \
             .github/scripts/ops-issue.sh flake "flake hunt"
           [ "$none" = 0 ] && [ "$oot" = 0 ] && [ -z "$again" ]

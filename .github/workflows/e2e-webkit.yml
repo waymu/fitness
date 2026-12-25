@@ -4,8 +4,9 @@
 # nightly hunt's day. 5 shards of 2 workers, 60 s a test (the VM runs a test 2-3x its Linux time), planned by the Chromium
 # times, on one Linux build (the flake hunt's way). No quarantine: e2e/quarantine-webkit.txt is Linux WebKit's (the
 # gate's lane), and every entry passed on macOS (the hunt, 12-10). By hand, runner linux hunts a Linux WebKit failure
-# (10 shards, the quarantine run too). A shard the macOS pool never gave a machine (or lost before its tests) runs again
-# after the rest, twice at most (`unacquired`, `e2e-again`, `e2e-again-2`); one never run is `no_machine`, not a verdict. A red run opens or
+# (10 shards, the quarantine run too). A shard the macOS pool gave no machine (or lost before its tests) runs again as
+# soon as that's known, beside the shards still running, twice at most (`unacquired`, `e2e-again`, `unacquired-2`,
+# `e2e-again-2`); one never run is `no_machine`, not a verdict, its tests named in the issue as untested. A red run opens or
 # comments on the `flake` label's "webkit tier" issue; green closes it. its-bot dispatches it at both slots (its/worker/src/dispatch.ts dispatchWebkit: GitHub's schedule dropped
 # the first ones); the schedule is the backstop, skipping itself after a dispatched run in 11 h (`due`: GitHub fires the schedule up to ~15 h late).
 name: e2e WebKit
@@ -71,7 +72,7 @@ jobs:
           echo "dispatched runs in 11 h: ${n:-0}; go=$go"
           echo "go=$go" >> "$GITHUB_OUTPUT"
 
-  # The site, once (Linux builds it in ~30 s): the shards test this one build.
+  # The site, once (Linux builds it in ~30 s): the shards test this one build; and their plan.
   build:
     needs: due
     if: needs.due.outputs.go == 'true'
@@ -80,6 +81,9 @@ jobs:
     defaults:
       run:
         working-directory: app
+    env:
+      SHARDS: ${{ inputs.runner == 'linux' && '10' || '5' }}
+      PROJECT: ${{ inputs.project || 'webkit' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -96,6 +100,22 @@ jobs:
           include-hidden-files: true
           compression-level: 0
           retention-days: 1
+      # the shards, planned once by the committed times (scripts/e2e-shards.ts): each shard's job runs its list, and the
+      # file job names what a shard GitHub gave no machine held (plan.txt: the counts). (specs reach the shell through env:
+      # spec paths only; Linux by hand runs its quarantine too: a hunt is how an entry is proven or lifted)
+      - env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          case "$SPECS" in *[!A-Za-z0-9_./:\ -]*) echo "::error::specs: paths only"; exit 1;; esac
+          mkdir -p shards
+          # shellcheck disable=SC2086
+          node scripts/e2e-shards.ts plan "$SHARDS" shards e2e/timings.json -- --project="$PROJECT" --grep-invert "@render|@quarantine" $SPECS > shards/plan.txt
+          cat shards/plan.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: app/shards
+          retention-days: 1
 
   e2e:
     needs: build
@@ -110,7 +130,6 @@ jobs:
         working-directory: app
     env: &e2e-env
       E2E_RENDER: none
-      SHARDS: ${{ inputs.runner == 'linux' && '10' || '5' }}
       # (a test's time: macOS's VM runs one 2-3x its Linux time)
       TIMEOUT: ${{ inputs.runner == 'linux' && '30000' || '60000' }}
       PROJECT: ${{ inputs.project || 'webkit' }}
@@ -125,14 +144,12 @@ jobs:
         with:
           name: site
           path: app
-      # (specs and repeat reach the shell through env: spec paths and digits only; Linux by hand runs its quarantine
-      # too: a hunt is how an entry is proven or lifted)
-      - env:
-          SPECS: ${{ inputs.specs }}
-        run: |
-          case "$SPECS" in *[!A-Za-z0-9_./:\ -]*) echo "::error::specs: paths only"; exit 1;; esac
-          # shellcheck disable=SC2086
-          node scripts/e2e-shards.ts plan "$SHARDS" shards e2e/timings.json -- --project="$PROJECT" --grep-invert "@render|@quarantine" $SPECS
+      # (the shards: build's plan)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: app/shards
+      # (repeat reaches the shell through env: digits only)
       # (named: .github/scripts/no-machine.sh reads whether it ever started)
       - name: Tests
         id: e2e
@@ -171,21 +188,24 @@ jobs:
           path: app/wk
           retention-days: 3
 
-  # The shards GitHub's macOS pool never gave a machine (cancelled with no step run, 15 min to 2 h in: 12-11's first
-  # dispatched run, shard 5; 3 of 5 on 12-17 10:00, 2 of them again) or whose machine was lost before their tests (12-18
-  # 07:00, shard 4: .github/scripts/no-machine.sh), as the hunt's `unacquired`: their numbers as a JSON list for
-  # e2e-again, [] when every shard ran.
+  # The shards GitHub's macOS pool gave no machine (cancelled with no step run, 15 min to 2 h in: 12-11's first
+  # dispatched run, shard 5; 3 of 5 on 12-17 10:00, 2 of them again; on weekdays from 12-21 one to three of five got one,
+  # 12-22 10:00 none) or whose machine was lost before their tests (12-18 07:00, shard 4), as the hunt's `unacquired`:
+  # asked beside the shards, not after them (.github/scripts/no-machine.sh --retry waits till each has started its
+  # tests or ended), so each pass comes ~15-20 min after the last. Their numbers as a JSON list for e2e-again, [] when
+  # every shard ran or is under way.
   unacquired:
-    needs: [build, e2e]
+    needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 35
     permissions:
       actions: read
     outputs:
       shards: ${{ steps.find.outputs.shards }}
     env:
-      JOB: e2e
+      WAVE: e2e
+      EXPECT: ${{ inputs.runner == 'linux' && '[1,2,3,4,5,6,7,8,9,10]' || '[1,2,3,4,5]' }}
     steps: &find-unacquired
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -195,11 +215,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          shards=$(.github/scripts/no-machine.sh "$JOB" --only | jq -cs sort) || shards='[]'
+          shards=$(.github/scripts/no-machine.sh e2e --retry) || shards='[]'
           echo "no machine: $shards"
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
-  # Those shards once more (the e2e job's steps), the pool freer by now.
+  # Those shards again (the e2e job's steps).
   e2e-again:
     needs: unacquired
     if: ${{ !cancelled() && needs.unacquired.outputs.shards != '' && needs.unacquired.outputs.shards != '[]' }}
@@ -215,20 +235,21 @@ jobs:
     env: *e2e-env
     steps: *e2e-steps
 
-  # And the ones e2e-again got no machine for, a last time (12-17 10:00: e2e (1) and (5) none twice). A shard's jobs end
-  # by 60 min and the pool cancels in 15 min to 2 h: the run still ends hours before the next slot and clear of the
-  # hunt's 04:30 (whose jobs run to 120 min, so it retries once only).
+  # And the ones e2e-again got no machine for (and any of the first pass's still queued when unacquired looked that have
+  # ended unrun since), a last time (12-17 10:00: e2e (1) and (5) none twice). A shard's jobs end by 60 min: the run
+  # ends hours before the next slot and clear of the hunt's 04:30.
   unacquired-2:
-    needs: [unacquired, e2e-again]
-    if: ${{ !cancelled() && needs.e2e-again.result != 'skipped' }}
+    needs: unacquired
+    if: ${{ !cancelled() && needs.unacquired.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 35
     permissions:
       actions: read
     outputs:
       shards: ${{ steps.find.outputs.shards }}
     env:
-      JOB: e2e-again
+      WAVE: e2e-again
+      EXPECT: ${{ needs.unacquired.outputs.shards }}
     steps: *find-unacquired
 
   e2e-again-2:
@@ -248,10 +269,12 @@ jobs:
 
   # The run's verdict → the `flake` label's "webkit tier" issue: a red shard (a test failed both tries, not the browser
   # crashing), one that ran with no verdict (tier_broken) or none GitHub gave a machine that ran its tests (no_machine:
-  # .github/scripts/no-machine.sh); all clean closes it. The job fails on the first two, and on no_machine while the
-  # issue is open (the run before red, or blind too: nothing ran that could clear it, and the title keeps the old reason:
-  # "still open from before: ..."); the Jobs page's strip reads this job,
-  # not the run (a cancelled shard fails the run though a retry ran it: relay/src/jobs.ts VERDICT_JOB).
+  # .github/scripts/no-machine.sh, its tests listed in the body: .github/scripts/not-run.sh); all clean closes it. The
+  # job fails on the first two, and on no_machine while the issue holds a red or a tier_broken the unrun shards may still
+  # have (nothing ran that could clear it: app/scripts/flake-why.ts --still-open; the title keeps it: "still open from
+  # before: ..."); a no_machine before, or a no_machine alone, never (GitHub's pool: 12-22 22:00 and 12-23 10:00 went
+  # red on an issue that said only no_machine, every shard that ran green). The Jobs page's strip reads this job, not
+  # the run (a cancelled shard fails the run though a retry ran it: relay/src/jobs.ts VERDICT_JOB).
   file:
     needs: [due, e2e, unacquired, e2e-again, unacquired-2, e2e-again-2]
     # (a hand hunt of a few specs, or Chromium's, reports in its own summary, never on the issue; a skipped schedule, nothing)
@@ -279,6 +302,11 @@ jobs:
         with:
           pattern: wk-*
           path: wk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: plan
+          path: plan
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -296,18 +324,25 @@ jobs:
           [ "$red" = 0 ] || why=$(printf '%s\n' "$where" | node app/scripts/flake-why.ts)
           [ "$none" = 0 ] || why="${why:+$why; }tier_broken: $none of $n shards gave no verdict"
           [ "$nm" = 0 ] || why="${why:+$why; }no_machine: $nm of $n shards (GitHub's macOS pool)"
-          # (no_machine alone settles nothing: with the issue open (a red, a tier_broken or a no_machine before), the job
-          # stays red and the title keeps the reason a run with machines left, till one settles it)
-          again=
+          # (no_machine settles nothing: the old reasons the unrun shards may hold stand, in the title, and keep the job
+          # red; the rest of the verdict is the shards that ran)
+          again='' notrun=''
+          if [ "$nm" != 0 ]; then
+            # shellcheck disable=SC2086
+            notrun=$(.github/scripts/not-run.sh plan md $unrun) || notrun=''
+          fi
           if [ "$nm" != 0 ] && [ "$red" = 0 ] && [ "$none" = 0 ]; then
-            open=$(gh issue list --label flake --state open --json title --jq '.[].title | select(startswith("Ops: webkit tier: "))' 2>/dev/null) || open=
-            if [ -n "$open" ]; then
+            open=$(gh issue list --label flake --state open --json title --jq '.[].title | select(startswith("Ops: webkit tier: "))' 2>/dev/null | head -1) || open=''
+            prev=$(printf '%s\n' "$open" | sed -E 's/^Ops: webkit tier: //; s/^.*; still open from before: //; s/(^|; )no_machine: [^;]*//; s/^; //')
+            # shellcheck disable=SC2086
+            prev=$(printf '%s' "$prev" | UNTESTED=$(.github/scripts/not-run.sh plan files $unrun) CUT=$([ "${#open}" -lt 120 ] || echo 1) node app/scripts/flake-why.ts --still-open) || true
+            if [ -n "$prev" ]; then
               again=1
-              prev=$(printf '%s\n' "$open" | head -1 | sed -E 's/^Ops: webkit tier: //; s/^.*; still open from before: //; s/(^|; )no_machine: [^;]*//; s/^; //')
-              [ -z "$prev" ] || why="$why; still open from before: $prev"
+              why="$why; still open from before: $prev"
             fi
           fi
-          counts=$(cat wk/wk-*/summary.md 2>/dev/null | head -c 60000) || counts=
+          counts=$(cat wk/wk-*/summary.md 2>/dev/null | head -c 56000) || counts=''
+          [ -z "$notrun" ] || counts=$(printf "%s\n\n### Not run: GitHub's macOS pool gave no machine\n\n%s\n" "$counts" "$(printf '%s\n' "$notrun" | head -c 4000)")
           WHY=$why COUNTS="${counts:-no summaries}" LOOK="docs/ops/testing.md \"CI\" (a WebKit-only failure: fix the app; Linux WebKit's own: e2e/quarantine-webkit.txt; no_machine: GitHub's)" \
             .github/scripts/ops-issue.sh flake "webkit tier"
           [ "$red" = 0 ] && [ "$none" = 0 ] && [ -z "$again" ]
