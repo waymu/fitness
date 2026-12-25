@@ -170,7 +170,8 @@ jobs:
               [ ! -f "$RUNNER_TEMP/seed/state/state-$n.json" ] || cp "$RUNNER_TEMP/seed/state/state-$n.json" "$d/"
             done
             jq -n --arg since "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg from "$base" '{since: $since, seeded_from: $from}' > "$d/run.json"
-            gh release create "$WIP" --prerelease --latest=false --target "$GITHUB_SHA" --title "$WIP" \
+            # (its tag from the branch's tip, as the publish's below)
+            gh release create "$WIP" --prerelease --latest=false --target "$GITHUB_REF_NAME" --title "$WIP" \
               --notes "Kalori refresh in progress (seeded from $base); deleted when published." "$d"/*
             echo "seeded $WIP from $base"
           else
@@ -424,7 +425,10 @@ jobs:
             "(docs/ops/runbook.md \"Refresh Kalori\")."')
           published=
           trap '[ -n "$published" ] || gh release delete "$tag" --yes 2>/dev/null || true' EXIT
-          gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" --title "$tag" --notes "$notes"
+          # The tag from main's tip, not $GITHUB_SHA: the workflow token may not make a tag on a commit whose workflow
+          # files differ from main's (one changed on main during the run: HTTP 403 "Resource not accessible by
+          # integration", 51713455016 on 12-25). The tag only names the release; its assets are the data.
+          gh release create "$tag" --draft --latest=false --target "$GITHUB_REF_NAME" --title "$tag" --notes "$notes"
           gh release upload "$tag" "$RUNNER_TEMP/kalori-data.tar.gz" "$RUNNER_TEMP/SHA256SUMS"
           want=$(stat -c %s "$RUNNER_TEMP/kalori-data.tar.gz")
           have=$(gh release view "$tag" --json assets --jq '[.assets[] | select(.state == "uploaded") | "\(.name)=\(.size)"] | sort | join(" ")')
