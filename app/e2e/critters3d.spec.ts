@@ -87,12 +87,15 @@ test('a fish shadow fades in where it comes and swims smoothly: never a jump bet
 test("a sea fish facing the cliff stays in the sea: every frame from its first under the sea's surface", { tag: '@logic' }, async ({ page }) => {
   await page.addInitScript(() => {
     type W = { where(id: string): { x: number; y: number; z: number } | null; water(x: number, z: number): [number, number]; stats(): { frames: number; at: number }; go(z: number, k: number, x: number): void; client(x: number, z: number): [number, number]; view(): { camZ: number } };
-    const g = window as unknown as { __world3d?: W; __ys: [number, number][]; __step(): boolean };
+    const g = window as unknown as { __world3d?: W; __ys: [number, number][]; __done?: boolean };
     g.__ys = [];
     let drawn = -1, t0 = 0, moved = false;
     // every frame drawn from its first for 3 s (past its first swims; the engine's frame time): its height, and the
-    // water's at its nose (where its model stands); true once done (stepped by the test's waitForFunction, every rAF)
-    g.__step = () => {
+    // water's at its nose (where its model stands); __done once done. Stepped by its own rAF from the page's start, not
+    // by the test's waitForFunction: that starts once the goto's load has fired, which WebKit holds for the dynamic
+    // imports in flight, and where that was late (a slow runner) the hook's fish came with the camera not yet moved, at
+    // another spot (the tier's 'its nose over the clifftop', -0.3: the sea's, run 51560964813)
+    const step = () => {
       const w = g.__world3d, p = w?.where('fish-sea-1'), st = w?.stats();
       // (the camera on the back beach's left end from the first frame: the hook's fish comes in view)
       if (w && st && st.frames > 0 && !moved) {
@@ -110,11 +113,13 @@ test("a sea fish facing the cliff stays in the sea: every frame from its first u
         t0 ||= st.at;
         drawn = st.frames;
       }
-      return !!t0 && st!.at - t0 >= 3000;
+      if (t0 && st!.at - t0 >= 3000) g.__done = true;
+      else requestAnimationFrame(step);
     };
+    step();
   });
   await page.goto(`?demo&visitor=none&critter=fish&coast=back&dice=c32&date=${PINNED_DATE}`);
-  await page.waitForFunction(() => (window as unknown as { __step(): boolean }).__step(), null, { polling: 'raf', timeout: 30_000 });
+  await page.waitForFunction(() => (window as unknown as { __done?: boolean }).__done, null, { timeout: 30_000 });
   expect(await is3d(page)).toBe(true);
   const ys = await page.evaluate(() => (window as unknown as { __ys: [number, number][] }).__ys);
   const sea = await page.evaluate(() => (window as unknown as { __world3d: { water(x: number, z: number): [number, number] } }).__world3d.water(0, 2000)[0]);
