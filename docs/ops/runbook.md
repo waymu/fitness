@@ -30,7 +30,7 @@ Every cron must be here; [brackets]: its name in ボット → Jobs ([bots.md](.
 | kalori-scrape.yml [Chain menus] | `41 17 * * 2` | Wed 02:41; its-bot if missed | §13 | status.json |
 | kalori-watch.yml | `29 */6 * * *` | schedule only | §13: late, stuck, the deploy | → `kalori-alert` |
 | Deploy UI [Site deploy], e2e logic full [After-deploy checks], Relay checks [Relay deploy], ITS booker checks, Gym bot checks | — | a push | testing.md, §8; its-bot and gym-bot deploy themselves from main once green (its.yml, gym.yml `deploy`; skipped when the live Worker bundles the same files) | the red run, mailed |
-| automerge.yml | — | a Dependabot PR's check ends | merges it all-green (majors too; retried if main moved) as the App (its push deploys); after a GITHUB_TOKEN fallback, dispatches the deploys | red: re-run once, then left open; a failed merge comments. A workflows bump needs the App granted Workflows: write (the owner's). /app ignores TS majors till svelte-check takes them |
+| automerge.yml | — | a Dependabot PR's check ends | merges it all-green (majors too; retried if main moved) as the App (its push deploys); after a GITHUB_TOKEN fallback, dispatches the deploys | red: re-run once, then left open; a failed merge comments. A workflows bump needs the App granted Workflows: write (the owner's). /app ignores TS majors till svelte-check takes them, holds three (§15) |
 | restore drill | — | by hand, monthly | §6 | — |
 
 ## 1. Deploy the UI
@@ -233,3 +233,33 @@ live. Published by umeway's **Publish** workflow ([`umeway-publish.yml`](umeway-
 `umeway_publish_stale` past 3 days; then `gh api -X PUT repos/umeway/umeway.github.io/actions/workflows/publish.yml/enable`
 and run it. Locally: `npm run build:pub && npx vite preview -c
 vite.pub.config.ts`, open `/#<token>`.
+
+## 15. Bump three.js
+Held at r170 with `@types/three` (`.github/dependabot.yml`): the island copies and leans on three's internals, so a bump
+is a port, its tripwires (bones.test, progCache.test) moved to the new revision with what they guard, judged drawn:
+world3d.spec's `@render` tests in Chromium and WebKit on the Mac, the iOS Simulator (`?ktx2=0`) side by side with the
+live build, then the phones' `perf.boot`. The gate draws nothing: its e2e passed r188 unported. What r171–r188 changed
+under it (bisected):
+- **r182, shadows:** a map is a depth texture compared in hardware (`sampler2DShadow`); three keeps a map made ahead, so
+  engine.ts's colour one would refuse every shadowed draw; `PCFSoftShadowMap` becomes PCF only at the first shadow pass
+  (removed r186), after programs compiled ahead took the soft type's key and a plain sampler. Port: `PCFShadowMap` in
+  world3d/engine.ts, tent/engine.ts, world3d/threePreview.ts and editor/Preview3D.svelte; the map engine.ts makes ahead
+  made as the pass makes it (a `DepthTexture`, `LessEqualCompare`, linear filtering); hold.ts's plain depth material
+  without RGBA packing; both pinned by a test that runs three's own `WebGLShadowMap` on a stand-in renderer. Shadows
+  look different (a Vogel disk, `shadow.radius`).
+- **r182, programs:** `WebGLPrograms` finds a program by key in a private Map, so progCache.ts's programs, pushed onto
+  `renderer.info.programs`, are never taken (`progHit` 0: world3d.spec "the launch's programs linked ahead"). It needs
+  a new way in, say a guarded patch of three's `acquireProgram` at build time (as vite.config.ts `basisModule`), or the
+  launch's `prog` wait back; chosen by the phones' numbers.
+- **r186:** attribute 0 is bound to `position` when the geometry has one (in the key): progCache.ts `rawParams` sets
+  `hasPositionAttribute`.
+- **r188:** `Mesh.getVertexPosition` calls `this.getVertexAttribute`, which a `SkinnedMesh` skins: curator.test's own
+  skinning reads its vertex with `Mesh.prototype.getVertexAttribute` (through the other, every pose went on twice).
+- **r171:** three.core.js under three.module.js, a chunk each: load-budget.ts `LAZY_NAMES` takes `three.core`.
+- **Typings:** `boneMatrices` may be null, `Texture.version` is read-only and its `image` unknown, `LightShadow.map` a
+  `RenderTarget`.
+- **The look, besides shadows (by r188):** opaque draws sort plain, skinned, instanced within a `renderOrder`; a
+  flat-shaded two-sided face's normal flips; `vColor` is always a vec4; additive blending adds alpha 1:1.
+
+The same in r188: `Skeleton.update` (bones.ts), the raw shader prefix (progCache.ts), the Basis transcoder and its wasm
+(static/room/basis/), the chunk anchors the shader hooks replace, GLTFLoader's plugins and `loadTextureImage`.

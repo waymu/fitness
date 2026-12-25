@@ -25,6 +25,15 @@ updates:
       # once svelte-check's peer range takes ^7 (relay, gym and its/worker are on 7 already: no svelte-check there).
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # three stays at r170, its typings with it: a bump is a port, not a version (docs/ops/runbook.md §15). Since r182
+      # three keeps its programs in a private Map (world3d/progCache.ts's programs linked ahead would never be taken:
+      # the phones' launch waiting on their links again) and its shadow maps as depth textures (the map engine.ts makes
+      # ahead, a colour one, would refuse every shadowed draw), neither seen by the gate (nothing drawn there: #105,
+      # r188, failed only the tripwires bones.test and progCache.test and the curator's model test). Lift with the port.
+      - dependency-name: three
+        versions: ['>=0.171.0']
+      - dependency-name: '@types/three'
+        versions: ['>=0.171.0']
     open-pull-requests-limit: 5
   # the relay Worker: one grouped PR
   - package-ecosystem: npm

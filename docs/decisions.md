@@ -130,6 +130,8 @@ a decision is deliberate: edit its line, never let it drift.
 ## The island world
 - **The island in 3D: three.js only,** taps by projected areas, no 2D fallback. Why: one depth order; Safari always has
   WebGL.
+- **three.js held at r170** ([runbook §15](ops/runbook.md#15-bump-threejs)). Why: the island leans on its internals
+  (program cache, shadow pass, skinning); r182 changed them where only drawing shows it, so a bump is a port.
 - **The island is arranged only in /editor.** Why: fewer controls in the game.
 - **Free scrolling:** only the finger moves the camera (the board's focus aside).
 - **Tap to walk, no stick; no first person on the island** (rooms only: [design](design.md#first-person)). Why: tried;
