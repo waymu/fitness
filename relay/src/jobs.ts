@@ -5,10 +5,10 @@
 // - GitHub's workflows, the open alert issues and gym-bot's checks are a copy (`jobs|ext`, one put a refresh): read on
 //   the cron's tick, and by a phone's read finding it older than EXT_STALE_MS (in the background: the answer is the
 //   copy), one refresh at a time. GitHub is never asked per request. Its token: the shared GitHub App's, narrowed to
-//   `actions: read` on fitness. Each workflow's days are counted once per run (`seen`: the newest run counted, none
-//   after one still under way), so the 14 days outlive the page of runs read. The WebKit tier and the hunt are judged
-//   by their `file` job (VERDICT_JOB), read once a failed or a green schedule run (`v`; skipped: the backstop skipped
-//   itself, no run).
+//   `actions: read` on fitness. A workflow's runs are main's (a PR's checks deploy nothing: no run of the job). Each
+//   workflow's days are counted once per run (`seen`: the newest run counted, none after one still under way), so the
+//   14 days outlive the page of runs read. The WebKit tier and the hunt are judged by their `file` job (VERDICT_JOB),
+//   read once a failed or a green schedule run (`v`; skipped: the backstop skipped itself, no run).
 // - Logged: nothing (a refresh's failure is the copy's `err`, shown on the page).
 // - `usage`: the account's Cloudflare free-tier use (cfUsage.ts), joined to the answer, not kept.
 import { DAY_MS, localDateAt } from '../../app/src/lib/contract/tokyo.ts';
@@ -19,8 +19,9 @@ import { isNum, isRec } from '../../app/src/lib/contract/guards.ts';
 
 /** A job's history: its last runs (newest first) and its days' [ok, fail]. */
 export interface Ring { r: JobRun[]; d: JobDay[] }
-/** A GitHub row's: the newest run counted (`seen`); a failed run's verdict job's conclusion by run id (`v`, VERDICT_JOB). */
-export type WfRing = Ring & { seen?: number; v?: Record<string, string> };
+/** A GitHub row's: the newest run counted (`seen`); a failed run's verdict job's conclusion by run id (`v`, VERDICT_JOB);
+ *  `main`: counted from main's runs alone (unset: kept before 12-25, when a PR's checks counted too: recount()). */
+export type WfRing = Ring & { seen?: number; v?: Record<string, string>; main?: true };
 const EMPTY: Ring = { r: [], d: [] };
 /** The tick's key: the cron's own tick, the weather, the places' categories. */
 export type TickRings = Partial<Record<'tick' | 'wx' | 'places', Ring>>;
@@ -42,8 +43,10 @@ export const EXT_CRON_MS = 4 * 60_000;
 /** The labels (and a title prefix) of the alert issues the workflows open. */
 const ALERT_LABELS = ['alert', 'its-alert', 'gym-alert', 'flake'];
 const OPS_TITLE = /^ops:/i;
-/** Runs read per workflow: the strip's and a margin. */
-const PER_PAGE = 30;
+/** Runs read per workflow: the strip's and a margin; DEEP once for a row counted again (recount()). Main's alone
+ *  (`branch`): a PR's checks (pages', relay's: Dependabot's bumps) would crowd the job's own runs off the page.
+ *  (`exclude_pull_requests` keeps every run, only empties its `pull_requests`: a smaller answer.) */
+const PER_PAGE = 30, DEEP = 100;
 /** its-bot dispatches at :15 and :45 (its/worker/src/dispatch.ts dueHealth): a slot's dispatch is created in its first minutes. */
 const SLOT_MS = 30 * 60_000, SLOT_OFF_MS = 15 * 60_000, DISPATCH_WINDOW_MS = 5 * 60_000;
 const DISPATCHED: readonly JobId[] = ['health', 'its-health', 'places-pull'];
@@ -104,18 +107,27 @@ interface GhRun { id: number; status: string; conclusion: string | null; event: 
 /** A hand hunt in e2e-webkit.yml (specs, or Chromium's: its run-name ends " (hunt)"): not the tier, left off its row. */
 const handHunt = (wf: JobId, g: GhRun) => wf === 'e2e-webkit' && g.display_title?.endsWith(' (hunt)') === true;
 
-const BY: Record<string, RunBy> = { schedule: 's', workflow_dispatch: 'd', push: 'p', workflow_run: 'r' };
+/** A PR's checks (its branch's, a merge queue's): no run of the job. `branch=main` keeps them off the page, all but a
+ *  fork's PR from its own `main`. */
+const PR_EVENTS = new Set(['pull_request', 'pull_request_target', 'merge_group']);
+
+/** Started by a bot (its-bot's App, a workflow's token: a `[bot]` login), not by a person. */
+const botRun = (g: GhRun) => g.triggering_actor?.login?.endsWith('[bot]') === true;
+
+/** What started a run (RunBy): a dispatch is a bot's (`d`) or a person's by hand (`m`); an event not named here, none. */
+const BY: Record<string, RunBy> = { schedule: 's', push: 'p', workflow_run: 'r' };
+const byOf = (g: GhRun): RunBy | undefined => (g.event === 'workflow_dispatch' ? (botRun(g) ? 'd' : 'm') : BY[g.event]);
 const FAIL = new Set(['failure', 'timed_out', 'startup_failure', 'action_required']);
 
 /** A GitHub run as a job's run; `verdict`: its verdict job's conclusion (VERDICT_JOB), when that job passed or failed. */
 function ghRun(g: GhRun, verdict?: string): JobRun {
   const t = Date.parse(g.run_started_at ?? g.created_at);
-  const by = BY[g.event] ?? 'm';
-  if (g.status !== 'completed') return { t, st: 'run', by, id: g.id };
+  const by = byOf(g), of = { ...(by ? { by } : {}), id: g.id };
+  if (g.status !== 'completed') return { t, st: 'run', ...of };
   const end = g.conclusion === 'failure' && (verdict === 'success' || verdict === 'failure') ? verdict : g.conclusion;
   const st: RunSt = end === 'success' ? 'ok' : FAIL.has(end ?? '') ? 'fail' : 'idle';
   const ms = Date.parse(g.updated_at) - t;
-  return { t, st, ...(ms >= 0 ? { ms } : {}), ...(st === 'ok' ? {} : { c: end ?? 'none' }), by, id: g.id };
+  return { t, st, ...(ms >= 0 ? { ms } : {}), ...(st === 'ok' ? {} : { c: end ?? 'none' }), ...of };
 }
 
 const ghRuns = (x: unknown): GhRun[] => (isRec(x) && Array.isArray(x.workflow_runs) ? x.workflow_runs.filter((r): r is GhRun => isRec(r) && isNum(r.id) && typeof r.created_at === 'string' && typeof r.updated_at === 'string') : []);
@@ -141,29 +153,43 @@ export function wfRow(old: WfRing | undefined, all: readonly GhRun[], now: numbe
     if (ok || fail) d = addDay(d, localDateAt(r.t), ok, fail, now);
     seen = g.id;
   }
-  return { r: runs.slice(0, RUNS_KEPT), d: trimDays([...d], now), ...(seen !== undefined ? { seen } : {}), ...(v ? { v } : {}) };
+  return { r: runs.slice(0, RUNS_KEPT), d: trimDays([...d], now), ...(seen !== undefined ? { seen } : {}), ...(v ? { v } : {}), main: true };
 }
 
-/** its-bot's dispatches: a cell per :15/:45 slot the pages cover, ok when a workflow_dispatch of a health workflow was
- *  created in its first DISPATCH_WINDOW_MS (`c` app: the GitHub App's bot, pat: another actor), else fail (`none`); the
- *  slot under way (younger than the window) left out. Each slot counted once (`seen`: the last slot counted). */
+/** A row kept before 12-25 that counted a PR's checks: `main` unset and one of them kept (`m` then was any event BY
+ *  didn't name; only pull_request ran on these workflows). Read DEEP once and counted again (recount()). */
+const toRecount = (r: WfRing | undefined): r is WfRing => r !== undefined && !r.main && r.r.some((x) => x.by === 'm');
+
+/** A row's days counted again from a deeper page: those after the day of its oldest run (every run created since is on
+ *  it) anew, that day and the older ones as kept; then on as wfRow. (12-25's: pages' PR runs on 12-16, 12-17 and
+ *  12-24, inside its 100 newest runs of main; relay's 100 reach past the 14 days) */
+function recount(old: WfRing, all: readonly GhRun[], now: number, v?: Record<string, string>): WfRing {
+  const last = all.at(-1);
+  // (nothing read: no count to start from, the old one goes on)
+  if (!last) return wfRow(old, all, now, v);
+  const row = wfRow(undefined, all, now, v), whole = localDateAt(Date.parse(last.created_at));
+  return { ...row, d: trimDays([...old.d.filter((x) => x[0] <= whole), ...row.d.filter((x) => x[0] > whole)], now) };
+}
+
+/** its-bot's dispatches: a cell per :15/:45 slot the pages cover, ok when a bot's workflow_dispatch of a health workflow
+ *  was created in its first DISPATCH_WINDOW_MS (`c` app: its-bot holds only the App's token; a person's dispatch is no
+ *  sign of it), else fail (`none`); the slot under way (younger than the window) left out. Each slot counted once
+ *  (`seen`: the last slot counted). */
 export function dispatchRow(old: (Ring & { seen?: number }) | undefined, pages: readonly (readonly GhRun[])[], now: number): Ring & { seen?: number } {
   const all = pages.flat();
   if (!all.length) return old ?? { ...EMPTY };
   // (each page covers back to its oldest run: the slots after the latest of those)
   const from = Math.max(...pages.filter((p) => p.length).map((p) => Math.min(...p.map((g) => Date.parse(g.created_at)))));
   const slotOf = (t: number) => Math.floor((t - SLOT_OFF_MS) / SLOT_MS) * SLOT_MS + SLOT_OFF_MS;
-  const sent = new Map<number, 'app' | 'pat'>();
+  const sent = new Set<number>();
   for (const g of all) {
-    if (g.event !== 'workflow_dispatch') continue;
+    if (g.event !== 'workflow_dispatch' || !botRun(g)) continue;
     const c = Date.parse(g.created_at), s = slotOf(c);
-    if (c - s >= DISPATCH_WINDOW_MS) continue;
-    if (sent.get(s) !== 'app') sent.set(s, g.triggering_actor?.login?.endsWith('[bot]') ? 'app' : 'pat');
+    if (c - s < DISPATCH_WINDOW_MS) sent.add(s);
   }
   const fresh: JobRun[] = [];
   for (let s = slotOf(now - DISPATCH_WINDOW_MS); s >= from && fresh.length < RUNS_KEPT; s -= SLOT_MS) {
-    const by = sent.get(s);
-    fresh.push(by ? { t: s, st: 'ok', c: by } : { t: s, st: 'fail', c: 'none' });
+    fresh.push(sent.has(s) ? { t: s, st: 'ok', c: 'app' } : { t: s, st: 'fail', c: 'none' });
   }
   const newest = fresh[0]?.t ?? -Infinity, oldest = fresh.at(-1)?.t ?? Infinity;
   const runs = [...fresh, ...(old?.r ?? []).filter((r) => r.t < oldest && r.t < newest)].slice(0, RUNS_KEPT);
@@ -255,16 +281,19 @@ export async function refreshExt(old: Ext, d: ExtDeps): Promise<Ext> {
   else {
     await Promise.all(WORKFLOWS.map(async (wf) => {
       try {
-        const res = await ghGet(d, `/actions/workflows/${wf}.yml/runs?per_page=${PER_PAGE}&exclude_pull_requests=true`);
+        const per = toRecount(old.rows[wf]) ? DEEP : PER_PAGE;
+        const res = await ghGet(d, `/actions/workflows/${wf}.yml/runs?branch=main&per_page=${per}&exclude_pull_requests=true`);
         if (!res.ok) return void errs.push(`gh_${res.status}`);
-        pages[wf] = ghRuns(await res.json()).filter((g) => !handHunt(wf, g));
+        pages[wf] = ghRuns(await res.json()).filter((g) => !PR_EVENTS.has(g.event) && !handHunt(wf, g));
       } catch {
         errs.push('gh_fetch');
       }
     }));
     await Promise.all(WORKFLOWS.map(async (wf) => {
-      const page = pages[wf], job = VERDICT_JOB[wf];
-      if (page) rows[wf] = wfRow(old.rows[wf], page, d.now, job ? await verdicts(d, job, page, old.rows[wf]?.v, errs) : undefined);
+      const page = pages[wf], job = VERDICT_JOB[wf], was = old.rows[wf];
+      if (!page) return;
+      const v = job ? await verdicts(d, job, page, was?.v, errs) : undefined;
+      rows[wf] = toRecount(was) ? recount(was, page, d.now, v) : wfRow(was, page, d.now, v);
     }));
     if (DISPATCHED.every((wf) => pages[wf])) rows.dispatch = dispatchRow(old.rows.dispatch, DISPATCHED.map((wf) => pages[wf]!), d.now);
   }

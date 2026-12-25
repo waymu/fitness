@@ -44,7 +44,8 @@ export const DAYS_KEPT = 14;
 
 /** A run's outcome: ok, warn (a part failed), fail, idle (ran with nothing to do, or was skipped / cancelled), run (under way). */
 export type RunSt = 'ok' | 'warn' | 'fail' | 'idle' | 'run';
-/** What started it (GitHub's): s schedule, d workflow_dispatch, p push, r workflow_run, m anything else. @public (relay/src/jobs.ts) */
+/** What started it (GitHub's): s schedule, d workflow_dispatch by a bot (its-bot's, a workflow's), m one by a person's
+ *  hand, p push, r workflow_run; none, another event. @public (relay/src/jobs.ts) */
 export type RunBy = 's' | 'd' | 'p' | 'r' | 'm';
 export interface JobRun {
   /** Its start (ms). */

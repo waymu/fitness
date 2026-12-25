@@ -50,7 +50,7 @@ describe('the rings', () => {
 
 describe('GitHub', () => {
   it('a workflow’s runs compacted (start, outcome, duration, conclusion, trigger, id; a skipped one dropped); each counted once across reads, none past one under way', () => {
-    const page1 = [gh(110, 5 * MIN, { conclusion: 'skipped' }), gh(105, 10 * MIN, { status: 'in_progress', conclusion: null }), gh(104, 40 * MIN, { conclusion: 'failure', event: 'workflow_dispatch' }), gh(103, 70 * MIN, { conclusion: 'cancelled' }), gh(102, 100 * MIN)];
+    const page1 = [gh(110, 5 * MIN, { conclusion: 'skipped' }), gh(105, 10 * MIN, { status: 'in_progress', conclusion: null }), gh(104, 40 * MIN, { conclusion: 'failure', event: 'workflow_dispatch', login: 'island-fund-bot[bot]' }), gh(103, 70 * MIN, { conclusion: 'cancelled' }), gh(102, 100 * MIN)];
     const a = wfRow(undefined, page1, NOW);
     expect(a.r[0]).toEqual({ t: NOW - 10 * MIN, st: 'run', by: 's', id: 105 });
     expect(a.r[1]).toEqual({ t: NOW - 40 * MIN, st: 'fail', ms: 12_000, c: 'failure', by: 'd', id: 104 });
@@ -65,6 +65,16 @@ describe('GitHub', () => {
     // a page that no longer reaches a day keeps that day’s count
     const c = wfRow(b, [gh(107, -2 * DAY)], NOW + 2 * DAY);
     expect(c.d).toEqual([['2026-11-24', 3, 1], ['2026-11-26', 1, 0]]);
+  });
+
+  it('a run’s trigger: schedule s, push p, workflow_run r; a dispatch d from a bot (its-bot’s App, a workflow’s token), m from a person’s hand; another event none', () => {
+    const a = wfRow(undefined, [
+      gh(17, 1 * MIN, { event: 'repository_dispatch' }), gh(16, 2 * MIN, { event: 'workflow_dispatch', status: 'in_progress', conclusion: null }),
+      gh(15, 3 * MIN, { event: 'workflow_dispatch', login: 'github-actions[bot]' }), gh(14, 4 * MIN, { event: 'workflow_dispatch', login: 'island-fund-bot[bot]' }),
+      gh(13, 5 * MIN, { event: 'workflow_run' }), gh(12, 6 * MIN, { event: 'push' }), gh(11, 7 * MIN)
+    ], NOW);
+    expect(a.r.map((r) => [r.id, r.by])).toEqual([[17, undefined], [16, 'm'], [15, 'd'], [14, 'd'], [13, 'r'], [12, 'p'], [11, 's']]);
+    expect(a.r[0]).not.toHaveProperty('by');
   });
 
   it('a run never started past 6 h (GitHub’s stuck queued run) no longer holds the count of the runs after it; one in progress always does', () => {
@@ -98,6 +108,12 @@ describe('GitHub', () => {
     const again = dispatchRow(r, [health.slice(0, 1), pull], NOW + 30 * MIN);
     expect(again.r[0]).toEqual({ t: slot + 30 * MIN, st: 'fail', c: 'none' });
     expect(again.d).toEqual([['2026-11-24', 1, 2]]);
+  });
+
+  it('its-bot’s slots: a person’s dispatch in a slot’s first 5 min is no sign of its-bot (none); a bot’s is', () => {
+    const slot = Date.parse('2026-11-24T03:15:00Z');
+    const health = [gh(9, NOW - slot - MIN, { event: 'workflow_dispatch' }), gh(8, NOW - (slot - 30 * MIN) - MIN, { event: 'workflow_dispatch', login: 'island-fund-bot[bot]' }), gh(7, NOW - (slot - 59 * MIN))];
+    expect(dispatchRow(undefined, [health], NOW).r).toEqual([{ t: slot, st: 'fail', c: 'none' }, { t: slot - 30 * MIN, st: 'ok', c: 'app' }]);
   });
 
   it('the WebKit tier and the hunt: a failed run reads its `file` job’s verdict, once (a shard GitHub never gave a machine fails the run, a retry recovering it)', async () => {
@@ -175,6 +191,63 @@ describe('GitHub', () => {
     const a = await refreshExt(NO_EXT, { now: NOW, fetch: f, token: 'ghs_test' });
     expect(a.rows['e2e-webkit']!.r.map((r) => r.id)).toEqual([52]);
     expect(a.rows.pages!.r.map((r) => r.id)).toEqual([53, 52, 51]);
+  });
+
+  /** GitHub answering `runs(wf, per)` for each workflow's page (none: no runs), the issues none; `calls` the URLs asked. */
+  function ghNet(runs: (wf: string, per: number) => unknown[] | undefined) {
+    const calls: string[] = [];
+    const f = (async (u: string) => {
+      const url = String(u);
+      calls.push(url);
+      if (url.includes('/issues')) return Response.json([]);
+      const m = url.match(/\/workflows\/([\w-]+)\.yml\/runs\?.*per_page=(\d+)/);
+      return Response.json({ workflow_runs: (m && runs(m[1], Number(m[2]))) ?? [] });
+    }) as unknown as typeof fetch;
+    return { f, calls, wf: () => calls.filter((u) => u.includes('/actions/workflows/')) };
+  }
+
+  it('a PR’s checks are no run of the job: main’s runs asked for; one let through (a fork’s PR from its own main) is off the row, its verdict, its days, and holds no count', async () => {
+    // (12-24: Dependabot's three bump, #105, failed Deploy UI's checks twice, 51559378078 and 51563750816, the newest run
+    // of the workflow then: Site deploy read failed, Manual, with every push deploy green)
+    const net = ghNet((wf) => (wf === 'pages' ? [
+      gh(9, 5 * MIN, { event: 'pull_request', conclusion: 'failure' }), gh(8, 10 * MIN, { event: 'pull_request', status: 'in_progress', conclusion: null }),
+      gh(7, 20 * MIN, { event: 'push' }), gh(6, 30 * MIN, { event: 'pull_request_target' }), gh(5, 40 * MIN, { event: 'merge_group', conclusion: 'failure' }),
+      gh(4, 50 * MIN, { event: 'workflow_dispatch', login: 'github-actions[bot]' })
+    ] : undefined));
+    const a = await refreshExt(NO_EXT, { now: NOW, fetch: net.f, token: 'ghs_test' });
+    expect(net.wf()).toHaveLength(WORKFLOWS.length);
+    expect(net.wf().every((u) => u.includes('?branch=main&per_page=30&'))).toBe(true);
+    const row = a.rows.pages!;
+    expect(row.r).toEqual([{ t: NOW - 20 * MIN, st: 'ok', ms: 12_000, by: 'p', id: 7 }, { t: NOW - 50 * MIN, st: 'ok', ms: 12_000, by: 'd', id: 4 }]);
+    // (the PR's run under way holds nothing: 7 counted)
+    expect(row.seen).toBe(7);
+    expect(row.d).toEqual([['2026-11-24', 2, 0]]);
+    expect(row.main).toBe(true);
+  });
+
+  it('a row kept before PR checks were left out, holding one (`m` then): read 100 deep once, the days after its oldest run’s counted again, that day and older as kept; then on as before', async () => {
+    const kept: Ext = { ...NO_EXT, at: NOW - 10 * MIN, rows: {
+      // (31 a PR's check, counted fail on 11-24; 11-24's [5, 3] and 11-23's [3, 2] hold PR runs too)
+      pages: { r: [{ t: NOW - 30 * MIN, st: 'fail', c: 'failure', by: 'm', id: 31 }, { t: NOW - 1 * H, st: 'ok', by: 'p', id: 30 }], d: [['2026-11-20', 4, 0], ['2026-11-22', 6, 1], ['2026-11-23', 3, 2], ['2026-11-24', 5, 3]], seen: 31 },
+      // (no PR run kept: read as ever, its days as counted)
+      health: { r: [{ t: NOW - 2 * H, st: 'ok', by: 's', id: 3 }], d: [['2026-11-23', 40, 0], ['2026-11-24', 20, 0]], seen: 3 }
+    } };
+    const deep = [gh(30, 1 * H, { event: 'push' }), gh(29, 2 * H, { event: 'push', conclusion: 'failure' }), gh(28, 26 * H, { event: 'push' }), gh(27, 50 * H, { event: 'workflow_dispatch' }), gh(26, 60 * H, { event: 'push' })];
+    const net = ghNet((wf, per) => (wf === 'pages' ? (per === 100 ? deep : [gh(33, -30 * MIN, { event: 'push' }), ...deep]) : wf === 'health' ? [gh(4, 10 * MIN), gh(3, 2 * H)] : undefined));
+    const a = await refreshExt(kept, { now: NOW, fetch: net.f, token: 'ghs_test' });
+    expect(net.wf().filter((u) => u.includes('per_page=100'))).toEqual([expect.stringContaining('/pages.yml/')]);
+    const p = a.rows.pages!;
+    expect(p.r.map((r) => [r.id, r.by])).toEqual([[30, 'p'], [29, 'p'], [28, 'p'], [27, 'm'], [26, 'p']]);
+    // (26, the oldest read, began 11-22 00:20 Tokyo: 11-23 and 11-24 counted from the page, 11-22 and before kept)
+    expect(p.d).toEqual([['2026-11-20', 4, 0], ['2026-11-22', 6, 1], ['2026-11-23', 1, 0], ['2026-11-24', 1, 1]]);
+    expect(p).toMatchObject({ seen: 30, main: true });
+    expect(a.rows.health).toMatchObject({ d: [['2026-11-23', 40, 0], ['2026-11-24', 21, 0]], seen: 4, main: true });
+    // the next refresh reads 30 again and counts the new run once; a person's dispatch (27, `m` now) is no PR run
+    net.calls.length = 0;
+    const b = await refreshExt(a, { now: NOW + H, fetch: net.f, token: 'ghs_test' });
+    expect(net.wf().every((u) => u.includes('per_page=30'))).toBe(true);
+    expect(b.rows.pages!.d).toEqual([['2026-11-20', 4, 0], ['2026-11-22', 6, 1], ['2026-11-23', 1, 0], ['2026-11-24', 2, 1]]);
+    expect(b.rows.pages!.seen).toBe(33);
   });
 
   it('the alert issues: open ones with an alert label or an Ops: title, no pull requests', () => {
