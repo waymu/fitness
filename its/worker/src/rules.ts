@@ -3,7 +3,7 @@
 // (ItsStatus). Every time is the Worker's clock (`now`), except the runner's own fields in its report.
 import {
   AUTO_CONFIRM_MIN_DAYS, BOOKINGS_KEEP_DAYS, EVENTS_KEPT, HOLD_SEC, IMPORTANT_EVENTS, LATE_AFTER_SEC, LEASE_SEC, REASONS,
-  RECENT_MINUTES, SCAN_MINUTE_CODES, SETTINGS_STALE_SEC, START_GRACE_SEC, daysUntil, normName,
+  RECENT_MINUTES, SCAN_MINUTE_CODES, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC, daysUntil, normName,
   type BookingEntry, type BookingInput, type BookingKind, type EventInput, type ItsEvent, type ItsHealth, type ItsSettings,
   type ItsStatus, type Lease, type Reason, type RunnerConfig, type RunnerReport, type ScanEntry, type ScanMinute, type Verdict,
 } from '../../../app/src/lib/its/contract.ts';
@@ -12,9 +12,13 @@ import type { PushJob, PushLog, PushSub } from './push.ts';
 
 export type Mode = 'on' | 'off';
 /** The runner's last report as kept: the status's, plus the Worker's own receive times of its last good scan and solve
- *  (when `lastOkAt` / `solves.lastOkAt` last moved), so the verdict compares Worker times only, and since when this run
- *  has reported unsynced entries without a break (/health/its). Not shown. */
-export type RunnerRecord = NonNullable<ItsStatus['runner']> & { okSeenAt: number | null; solveOkSeenAt: number | null; unsyncedSince: number | null };
+ *  (when `lastOkAt` / `solves.lastOkAt` last moved), so the verdict compares Worker times only, since when this run
+ *  has reported unsynced entries without a break (/health/its), and the last good scan / solve carried from run to run
+ *  while reports keep coming (`scanProgressAt` / `solveProgressAt`: runnerOf; a record from before them lacks them).
+ *  Not shown. */
+export type RunnerRecord = NonNullable<ItsStatus['runner']> & {
+  okSeenAt: number | null; solveOkSeenAt: number | null; unsyncedSince: number | null; scanProgressAt?: number; solveProgressAt?: number;
+};
 export type Dispatch = NonNullable<ItsStatus['dispatch']>;
 type Control = NonNullable<ItsStatus['control']>;
 
@@ -269,17 +273,25 @@ export function addSeen(seen: Record<string, number>, names: string[], now: numb
  *  `solveOkSeenAt` become `now` when the run's lastOkAt / solves.lastOkAt moved since `prev` (the record's).
  *  `okSeenAt` (what clears a ban) is per run: a run's first report kept is its baseline (null: no good scan seen yet,
  *  whatever lastOkAt it carries, which may be from before the ban), so only a later move, from a run that reported
- *  since, counts; the shown runner switching runs never clears a ban. */
+ *  since, counts; the shown runner switching runs never clears a ban. `scanProgressAt` / `solveProgressAt` (the stall:
+ *  verdictOf) outlive a run: `now` at a good scan / solve (a new run's first report showing one counts), else carried
+ *  from `prev` while reports kept coming (`prev` within LATE_AFTER_SEC, whichever run), else `now` (the first report
+ *  after a silence starts afresh). */
 export function runnerOf(r: RunnerReport, now: number, prev: RunnerRecord | null): RunnerRecord {
   const { v: _v, events: _e, seen: _s, scansLog: _l, ...rest } = r;
   const same = prev?.runId === r.runId ? prev : null;
   const seenAt = (t: number | null, before: number | null | undefined, at: number | null | undefined) =>
     t === null ? null : same && before === t && at != null ? at : now;
+  const live = !!prev && now - prev.lastSeen <= LATE_AFTER_SEC * 1000;
+  const progress = (t: number | null, before: number | null | undefined, at: number | undefined) =>
+    (t !== null && (!same || before !== t)) || !live || at === undefined ? now : at;
   return {
     ...rest, lastSeen: now,
     okSeenAt: r.lastOkAt === null || !same ? null : same.lastOkAt === r.lastOkAt ? same.okSeenAt : now,
     solveOkSeenAt: seenAt(r.solves.lastOkAt, same?.solves.lastOkAt, same?.solveOkSeenAt),
     unsyncedSince: r.unsynced === 0 ? null : same && same.unsynced > 0 ? same.unsyncedSince : now,
+    scanProgressAt: progress(r.lastOkAt, same?.lastOkAt, prev?.scanProgressAt),
+    solveProgressAt: progress(r.solves.lastOkAt, same?.solves.lastOkAt, prev?.solveProgressAt),
   };
 }
 
@@ -452,6 +464,13 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
   const holds = !!r && rec.lease?.holder === r.runId && rec.lease.until > now;
   const stale = holds && saved !== null && (r.settingsAt ?? -1) < saved && now - saved > SETTINGS_STALE_SEC * 1000;
   const solveFails = r ? rec.events.routine.filter((e) => e.kind === 'solve_failed' && e.runId === r.runId && e.t > (r.solveOkSeenAt ?? 0)).length : 0;
+  // A step's failures that haven't recovered for STALL_AFTER_SEC (no good scan, or no good solve, while reports kept
+  // coming: runnerOf's stamps) make both `failing`, whichever is listed first: the alert. A blip stays `degraded`. A
+  // run that hasn't solved yet inherits a stalled solve (a handoff in the middle of an outage doesn't clear it).
+  const longAgo = (t: number | undefined) => t !== undefined && now - t >= STALL_AFTER_SEC * 1000;
+  const scanFailing = active && !!r && r.scanFailures >= SCAN_FAILING;
+  const solveFailing = active && !!r && ((r.solves.failed >= SOLVE_FAILING && solveFails >= SOLVE_FAILING) || (r.solves.ok === 0 && longAgo(r.solveProgressAt)));
+  const stalled = (scanFailing && longAgo(r?.scanProgressAt)) || (solveFailing && longAgo(r?.solveProgressAt));
   const rules: Record<Reason, [boolean, Verdict]> = {
     mode_off: [mode === 'off', 'off'],
     paused: [s.paused, 'stopped'],
@@ -462,8 +481,8 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
     never_ran: [active && !starting && !r, 'late'],
     runner_silent: [active && !starting && !!r && now - r.lastSeen > LATE_AFTER_SEC * 1000, 'late'],
     banned: [!!ban && (r?.okSeenAt ?? 0) <= ban.t, 'failing'],
-    scan_failing: [active && !!r && r.scanFailures >= SCAN_FAILING, 'failing'],
-    solve_failing: [active && !!r && r.solves.failed >= SOLVE_FAILING && solveFails >= SOLVE_FAILING, 'degraded'],
+    scan_failing: [scanFailing, stalled ? 'failing' : 'degraded'],
+    solve_failing: [solveFailing, stalled ? 'failing' : 'degraded'],
     unsynced: [!!r && r.unsynced > 0, 'degraded'],
     human_needed: [humanNeeded(rec, now), 'degraded'],
     mail_failing: [active && !!r && s.autoConfirm && r.mailOk === false, 'degraded'],
@@ -476,7 +495,7 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
 /** The runner as the page sees it (the Worker's own stamps left out). */
 function shownRunner(r: RunnerRecord | null): ItsStatus['runner'] {
   if (!r) return null;
-  const { okSeenAt: _o, solveOkSeenAt: _s, unsyncedSince: _u, ...shown } = r;
+  const { okSeenAt: _o, solveOkSeenAt: _s, unsyncedSince: _u, scanProgressAt: _p, solveProgressAt: _q, ...shown } = r;
   return shown;
 }
 

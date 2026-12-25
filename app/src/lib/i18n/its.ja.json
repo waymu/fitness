@@ -52,6 +52,8 @@
   "its.reason.banned": "予約サイトのアクセス制限を受けました。次の起動で別の回線から再開します。",
   "its.reason.scan_failing": "空室の確認が{n}回続けて失敗しています。",
   "its.reason.solve_failing": "認証が続けて失敗しています。",
+  "its.reason.solve_failingStalled": "認証が1時間以上通らず、空室を確認できていません。",
+  "its.reason.scan_failingStalled": "空室の確認が続けて失敗し、1時間以上回復していません。",
   "its.reason.unsynced": "まだ記録されていない予約があります。",
   "its.fact.dispatch": "起動",
   "its.fact.dispatchFailed": "失敗（{status}）",

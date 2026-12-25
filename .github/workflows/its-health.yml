@@ -42,8 +42,9 @@ jobs:
           if [ -z "$ITS_HEALTH_TOKEN" ]; then echo "::notice::no ITS_HEALTH_TOKEN secret: the ITS alert is off (its/README.md)"; exit 0; fi
           # The Worker's URL is remote.DEFAULT_URL's (test_remote checks they agree). One failure turns this run red; the
           # second in a row (the previous run of this workflow failed too) is also the alert (TWICE). No cache: the
-          # previous run's conclusion is the memory. The reasons: verdict late or failing; human_needed, dispatch_failed,
-          # mail_failing, settings_stale; unsynced for 30+ min.
+          # previous run's conclusion is the memory. The reasons: verdict late or failing (scan_failing / solve_failing
+          # stalled for an hour are failing: its/worker/src/rules.ts); human_needed, dispatch_failed, mail_failing,
+          # settings_stale; unsynced for 30+ min.
           AUTH=$ITS_HEALTH_TOKEN TWICE=1 UNREACHABLE=health_unreachable \
           SHAPE='{verdict: (.verdict | code), reasons: [(.reasons // [])[] | code], phase: (.phase | if . == null then null else code end),
                   lastSeenAgeSec: (.lastSeenAgeSec | num), unsynced: (.unsynced | num), unsyncedAgeSec: (.unsyncedAgeSec | num),

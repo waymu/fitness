@@ -1,7 +1,7 @@
 // ボット → 保養所's card (view.ts): the verdict's tones, the edges, the poll's pace, the facts, the words (施設's line
 // too), the recent events, 直近1時間 and the driver.
 import { describe, expect, it } from 'vitest';
-import type { ItsStatus, ScanMinute } from './contract.ts';
+import { STALL_AFTER_SEC, type ItsStatus, type ScanMinute } from './contract.ts';
 import { parseStatus } from './client.ts';
 import { bookingRows } from './bookings.ts';
 import {
@@ -33,7 +33,12 @@ describe('the verdict card and the poll', () => {
     expect(verdictView(status({ verdict: 'healthy', reasons: [], events: [], bookings: [] }))).toEqual({ tone: 'good', w: 'healthy', word: '順調', sentence: '' });
     expect(verdictView(status({ verdict: 'starting', reasons: ['starting'], events: [], bookings: [] }))).toMatchObject({ tone: 'busy', word: '起動中' });
     expect(verdictView(status({ verdict: 'late', reasons: ['runner_silent'] })).tone).toBe('warn');
-    expect(verdictView(status({ verdict: 'failing', reasons: ['scan_failing'], runner: { ...STATUS.runner!, scanFailures: 4 } }))).toMatchObject({ tone: 'bad', sentence: '空室の確認が4回続けて失敗しています。' });
+    expect(verdictView(status({ verdict: 'degraded', reasons: ['scan_failing'], runner: { ...STATUS.runner!, scanFailures: 4 } }))).toMatchObject({ tone: 'warn', word: '一部不調', sentence: '空室の確認が4回続けて失敗しています。' });
+    // stalled for STALL_AFTER_SEC (the Worker's failing): 不調, said plainly, here and on the Jobs page's ITS bot row
+    expect(STALL_AFTER_SEC).toBe(3600);   // the sentences say 1時間
+    expect(verdictView(status({ verdict: 'failing', reasons: ['solve_failing'] }))).toMatchObject({ tone: 'bad', word: '不調', sentence: '認証が1時間以上通らず、空室を確認できていません。' });
+    expect(verdictView(status({ verdict: 'failing', reasons: ['scan_failing', 'solve_failing'] }))).toMatchObject({ tone: 'bad', sentence: '空室の確認が続けて失敗し、1時間以上回復していません。' });
+    expect(verdictView(status({ verdict: 'degraded', reasons: ['solve_failing'] })).sentence).toBe('認証が続けて失敗しています。');
     for (const v of ['stopped', 'idle', 'off'] as const) expect(verdictView(status({ verdict: v })).tone).toBe('idle');
   });
   it('the card’s edges: 次回 (15秒ごと only with a live runner; 起動待ち; none while stopped or off) · 予約 (不調: 最後の成功)', () => {

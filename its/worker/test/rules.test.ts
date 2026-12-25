@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import example from '../../contract-example.json';
 import {
-  DEFAULT_SETTINGS, LATE_AFTER_SEC, SETTINGS_STALE_SEC, START_GRACE_SEC,
-  type BookingEntry, type ItsEvent, type ItsSettings,
+  DEFAULT_SETTINGS, LATE_AFTER_SEC, SETTINGS_STALE_SEC, STALL_AFTER_SEC, START_GRACE_SEC,
+  type BookingEntry, type ItsEvent, type ItsSettings, type RunnerReport,
 } from '../../../app/src/lib/its/contract.ts';
-import { CONFIRM_GRACE_MS, verdictOf, type ItsRecord, type Mode, type RunnerRecord } from '../src/rules.ts';
+import { CONFIRM_GRACE_MS, runnerOf, verdictOf, type ItsRecord, type Mode, type RunnerRecord } from '../src/rules.ts';
 import { MIN, NOW } from './fakeBot.ts';
 
 const HOUR = 60 * MIN;
@@ -69,9 +69,14 @@ describe('verdictOf', () => {
     expect(verdict(r(NOW - 2 * HOUR, NOW)).reasons).toEqual(['banned']);
   });
 
-  it('scan_failing → failing at 3 failed reads in a row', () => {
+  it('scan_failing → degraded at 3 failed reads in a row (a blip), failing once no read has succeeded for STALL_AFTER_SEC', () => {
     expect(verdict(rec({ runner: runner({ scanFailures: 2 }) })).reasons).toEqual([]);
-    expect(verdict(rec({ runner: runner({ scanFailures: 3 }) }))).toEqual({ verdict: 'failing', reasons: ['scan_failing'] });
+    expect(verdict(rec({ runner: runner({ scanFailures: 3 }) }))).toEqual({ verdict: 'degraded', reasons: ['scan_failing'] });
+    const since = (ms: number) => rec({ runner: runner({ scanFailures: 40, scanProgressAt: NOW - ms }) });
+    expect(verdict(since(STALL_AFTER_SEC * 1000 - 1))).toEqual({ verdict: 'degraded', reasons: ['scan_failing'] });
+    expect(verdict(since(STALL_AFTER_SEC * 1000))).toEqual({ verdict: 'failing', reasons: ['scan_failing'] });
+    // a record from before the stamps: degraded, never failing for want of one
+    expect(verdict(rec({ runner: runner({ scanFailures: 40 }) })).verdict).toBe('degraded');
   });
 
   it('solve_failing → degraded: 3 solve_failed events since the last solve', () => {
@@ -85,6 +90,35 @@ describe('verdictOf', () => {
     expect(verdict(r(3, NOW - MIN)).reasons).toEqual([]);   // solved after them (the Worker saw it)
     // the runner's clock fast: its lastOkAt reads after them, the Worker's receive time doesn't
     expect(verdict(r(3, NOW - HOUR, NOW)).reasons).toEqual(['solve_failing']);
+  });
+
+  it('solve_failing → failing once no solve has succeeded for STALL_AFTER_SEC (the 12-18 outage: 6 days degraded, no alert)', () => {
+    const fails = (n: number) => Array.from({ length: n }, (_, i) => event('solve_failed', NOW - 10 * MIN + i * 1000, { seq: i + 1 }));
+    const r = (n: number, solveProgressAt: number, ok = 0) => rec({
+      runner: runner({ solves: { ok, failed: n, lastOkAt: null, lastSecs: null, lastSpot: null }, solveOkSeenAt: null, lastOkAt: null, solveProgressAt }),
+      events: { routine: fails(n), important: [] },
+    });
+    expect(verdict(r(3, NOW - 59 * MIN))).toEqual({ verdict: 'degraded', reasons: ['solve_failing'] });
+    expect(verdict(r(3, NOW - STALL_AFTER_SEC * 1000))).toEqual({ verdict: 'failing', reasons: ['solve_failing'] });
+    // a run handed off in the middle of it: no solve of its own yet, not 3 failures yet, the stall carried: still failing
+    expect(verdict(r(1, NOW - 3 * HOUR))).toEqual({ verdict: 'failing', reasons: ['solve_failing'] });
+    expect(verdict(r(0, NOW - 3 * HOUR))).toEqual({ verdict: 'failing', reasons: ['solve_failing'] });
+    // …but a run that has solved isn't stalled by an old stamp alone, and a fresh one (no stall) needs its 3 failures
+    expect(verdict(r(1, NOW - 3 * HOUR, 1)).reasons).toEqual([]);
+    expect(verdict(r(1, NOW - MIN)).reasons).toEqual([]);
+    // stopped: none of it
+    expect(verdict({ ...r(3, NOW - 3 * HOUR), settings: { ...settings, paused: true } }).reasons).toEqual(['paused']);
+  });
+
+  it('a stall makes both failing, whichever is listed first (the verdict is the first reason’s)', () => {
+    const fails = Array.from({ length: 3 }, (_, i) => event('solve_failed', NOW - 5 * MIN + i, { seq: i + 1 }));
+    const both = (x: Partial<RunnerRecord>) => rec({
+      runner: runner({ scanFailures: 4, solves: { ok: 2, failed: 3, lastOkAt: NOW - 2 * HOUR, lastSecs: 20, lastSpot: 'centre' }, solveOkSeenAt: NOW - 2 * HOUR, ...x }),
+      events: { routine: fails, important: [] },
+    });
+    // the solve stalled (2 h), the reads failing only lately: scan_failing comes first and is failing too
+    expect(verdict(both({ solveProgressAt: NOW - 2 * HOUR, scanProgressAt: NOW - 5 * MIN }))).toEqual({ verdict: 'failing', reasons: ['scan_failing', 'solve_failing'] });
+    expect(verdict(both({ solveProgressAt: NOW - 30 * MIN, scanProgressAt: NOW - 5 * MIN }))).toEqual({ verdict: 'degraded', reasons: ['scan_failing', 'solve_failing'] });
   });
 
   it('unsynced → degraded while the runner holds entries the Worker hasn’t got', () => {
@@ -163,5 +197,32 @@ describe('verdictOf', () => {
     r.runner!.okSeenAt = NOW - 2 * HOUR;
     expect(verdict(r)).toEqual({ verdict: 'failing', reasons: ['banned', 'scan_failing', 'unsynced', 'human_needed'] });
     expect(verdict(r, 'off').reasons).toEqual(['mode_off', 'banned', 'unsynced', 'human_needed']);
+  });
+});
+
+describe('runnerOf: the stall’s stamps (scanProgressAt / solveProgressAt)', () => {
+  const { v: _v2, events: _e2, seen: _s2, ...base } = example.report;
+  const rep = (x: Partial<RunnerReport> = {}): RunnerReport => ({ ...(structuredClone(example.report) as unknown as RunnerReport), lastOkAt: null, solves: { ok: 0, failed: 0, lastOkAt: null, lastSecs: null, lastSpot: null }, ...x });
+  const kept = (x: Partial<RunnerRecord> = {}): RunnerRecord => ({ ...(structuredClone(base) as unknown as RunnerRecord), lastOkAt: null, solves: { ok: 0, failed: 0, lastOkAt: null, lastSecs: null, lastSpot: null }, lastSeen: NOW - 30_000, okSeenAt: null, solveOkSeenAt: null, unsyncedSince: null, scanProgressAt: NOW - 3 * HOUR, solveProgressAt: NOW - 3 * HOUR, ...x });
+
+  it('start at the first report, and after a silence', () => {
+    expect(runnerOf(rep(), NOW, null)).toMatchObject({ scanProgressAt: NOW, solveProgressAt: NOW });
+    expect(runnerOf(rep(), NOW, kept({ lastSeen: NOW - LATE_AFTER_SEC * 1000 - 1 }))).toMatchObject({ scanProgressAt: NOW, solveProgressAt: NOW });
+  });
+
+  it('carry on while reports keep coming, from run to run, until a good scan or solve moves them', () => {
+    const prev = kept();
+    expect(runnerOf(rep(), NOW, prev)).toMatchObject({ scanProgressAt: NOW - 3 * HOUR, solveProgressAt: NOW - 3 * HOUR });
+    // the next run (a handoff) inherits them
+    expect(runnerOf(rep({ runId: 'next-1' }), NOW, prev)).toMatchObject({ scanProgressAt: NOW - 3 * HOUR, solveProgressAt: NOW - 3 * HOUR });
+    // a good solve moves its own; the reads' stays
+    const solved = runnerOf(rep({ solves: { ok: 1, failed: 0, lastOkAt: NOW - 5_000, lastSecs: 20, lastSpot: 'centre' } }), NOW, prev);
+    expect(solved).toMatchObject({ scanProgressAt: NOW - 3 * HOUR, solveProgressAt: NOW });
+    // the same lastOkAt reported again is no news
+    expect(runnerOf(rep({ solves: solved.solves }), NOW + 30_000, solved).solveProgressAt).toBe(NOW);
+    expect(runnerOf(rep({ lastOkAt: NOW - 1_000 }), NOW, prev).scanProgressAt).toBe(NOW);
+    // a record from before the stamps starts them now
+    const { scanProgressAt: _a, solveProgressAt: _b, ...old } = prev;
+    expect(runnerOf(rep(), NOW, old as RunnerRecord)).toMatchObject({ scanProgressAt: NOW, solveProgressAt: NOW });
   });
 });

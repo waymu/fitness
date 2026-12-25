@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import example from '../../contract-example.json';
-import { EVENTS_KEPT, LEASE_SEC, RECENT_MINUTES, type BookingInput, type EventInput, type ItsSettingsInput, type ScanEntry } from '../../../app/src/lib/its/contract.ts';
+import { EVENTS_KEPT, LEASE_SEC, RECENT_MINUTES, STALL_AFTER_SEC, type BookingInput, type EventInput, type ItsSettingsInput, type ScanEntry } from '../../../app/src/lib/its/contract.ts';
 import type { ItsBot } from '../src/bot.ts';
 import { ACKS_KEPT, MAX_BOOKINGS, SEEN_KEPT, SEEN_REFRESH_MS } from '../src/rules.ts';
 import { MIN, NOW, envOf, fakeState, page, quiet, report, start, type State } from './fakeBot.ts';
@@ -239,6 +239,37 @@ describe('reports', () => {
     await bot.report(report({ unsynced: 1 }));
     expect(bot.rec.runner?.unsyncedSince).toBe(NOW + 21 * MIN);
     expect('unsyncedSince' in (await bot.status()).runner!).toBe(false);   // the Worker's own: never shown
+  });
+
+  it('a solve failing for STALL_AFTER_SEC is failing (the alert), through a handoff, and healthy at the next good solve', async () => {
+    const none = { ok: 0, failed: 0, lastOkAt: null, lastSecs: null, lastSpot: null };
+    const settingsAt = bot.rec.settings.updatedAt;   // the saved settings applied (no settings_stale)
+    const failing = (runId: string, failed: number, events: EventInput[] = []) =>
+      report({ runId, settingsAt, lastOkAt: null, lastScanAt: null, scans: 0, solves: { ...none, failed }, events, phase: 'solving' });
+    await bot.claim({ runId: RUN, host: 'actions' });
+    await bot.report(failing(RUN, 3, [1, 2, 3].map((n) => ev(n, 'solve_failed', { detail: 'rejected' }))));
+    expect(await bot.status()).toMatchObject({ verdict: 'degraded', reasons: ['solve_failing'] });
+    for (const m of [20, 40, 59]) {
+      vi.setSystemTime(NOW + m * MIN);
+      await bot.report(failing(RUN, 3));
+    }
+    expect((await bot.status()).verdict).toBe('degraded');
+    vi.setSystemTime(NOW + STALL_AFTER_SEC * 1000);
+    await bot.report(failing(RUN, 3));
+    expect(await bot.status()).toMatchObject({ verdict: 'failing', reasons: ['solve_failing'] });
+    expect(await bot.health()).toMatchObject({ verdict: 'failing', reasons: ['solve_failing'] });
+    // the handoff: the run ends, the next claims and hasn't solved (nor failed 3 times) yet: still failing, no false "healthy"
+    await bot.report(failing(RUN, 3, [ev(4, 'run_end', { detail: 'time_up' })]));
+    vi.setSystemTime(NOW + STALL_AFTER_SEC * 1000 + 2 * MIN);
+    await bot.claim({ runId: 'next-1', host: 'actions' });
+    await bot.report(failing('next-1', 0));
+    expect(await bot.status()).toMatchObject({ verdict: 'failing', reasons: ['solve_failing'] });
+    // a good solve: healthy at once
+    vi.setSystemTime(NOW + STALL_AFTER_SEC * 1000 + 3 * MIN);
+    await bot.report(report({ runId: 'next-1', settingsAt, solves: { ...none, ok: 1, lastOkAt: NOW + STALL_AFTER_SEC * 1000 + 3 * MIN - 5_000, lastSecs: 21, lastSpot: 'centre' } }));
+    expect(await bot.status()).toMatchObject({ verdict: 'healthy', reasons: [] });
+    const shown = (await bot.status()).runner!;
+    expect('scanProgressAt' in shown || 'solveProgressAt' in shown).toBe(false);   // the Worker's own: never shown
   });
 });
 

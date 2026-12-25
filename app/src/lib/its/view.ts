@@ -20,12 +20,14 @@ const TONE: Record<Verdict, BotTone> = { healthy: 'good', starting: 'busy', idle
 const WORD: Record<Verdict, BotWord> = { healthy: 'healthy', starting: 'starting', idle: 'waiting', degraded: 'trouble', late: 'late', failing: 'failing', stopped: 'stopped', off: 'off' };
 
 /** The card: its tone, word (bots.w: the verdict's own; a fine one with a hold waiting is drawn 要対応, types.ts shown)
- *  and sentence (遅れ: how long nothing was heard; none without a reason, or for a hold waiting: the word and the act
- *  say it). */
+ *  and sentence (遅れ: how long nothing was heard; a failing solve or read that has stalled for STALL_AFTER_SEC: 不調
+ *  and its own sentence, the Jobs page's ITS bot row too; none without a reason, or for a hold waiting: the word and
+ *  the act say it). */
 export function verdictView(s: ItsStatus): VerdictView {
   const why = s.reasons[0];
   const sentence = !why || why === 'human_needed' ? ''
     : why === 'runner_silent' && s.runner ? t('its.reason.silentFor', { dur: durationOf(s.now - s.runner.lastSeen) })
+    : s.verdict === 'failing' && (why === 'solve_failing' || why === 'scan_failing') ? t(`its.reason.${why}Stalled`)
     : t(`its.reason.${why}`, { n: s.runner?.scanFailures ?? 0 });
   // 一部不調 for nothing but a hold waiting for a person: 要対応 (the card's and the tab's word); a real partial
   // failure keeps 一部不調

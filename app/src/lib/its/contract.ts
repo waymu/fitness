@@ -273,8 +273,8 @@ export type Reason =
   | 'never_ran'       // no runner has reported yet
   | 'runner_silent'   // no report for LATE_AFTER_SEC while it should be running
   | 'banned'          // the last run hit the 503 ban (clears at the next good scan)
-  | 'scan_failing'    // 3+ failed reads in a row
-  | 'solve_failing'   // the last 3 solves failed
+  | 'scan_failing'    // 3+ failed reads in a row (failing once stalled: STALL_AFTER_SEC)
+  | 'solve_failing'   // the last 3 solves failed, or a run that hasn't solved yet inherits a stalled solve (failing once stalled)
   | 'unsynced'        // the runner holds bookings the Worker hasn't got
   | 'human_needed'    // a hold or a failed leg waits for a person
   | 'mail_failing'    // auto-confirm is on and the runner's last IMAP check failed (holds wait for a person)
@@ -282,6 +282,9 @@ export type Reason =
 export const REASONS: readonly Reason[] = ['mode_off', 'paused', 'no_dates', 'restart_cap', 'dispatch_failed', 'starting', 'never_ran', 'runner_silent', 'banned', 'scan_failing', 'solve_failing', 'unsynced', 'human_needed', 'mail_failing', 'settings_stale'];
 /** Runs start every 30 min (schedule) and last ~5.5 h; silence past this while not stopped is `late`. */
 export const LATE_AFTER_SEC = 45 * 60;
+/** `scan_failing` / `solve_failing` are `degraded` for a blip, `failing` (the alert: its-health.yml) once stalled: no
+ *  good scan, or no good solve, for this long while reports kept coming, from run to run. */
+export const STALL_AFTER_SEC = 60 * 60;
 /** @public (its/worker) */
 export const START_GRACE_SEC = 10 * 60;
 

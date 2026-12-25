@@ -164,7 +164,9 @@ back: `npx wrangler deployments list`, `npx wrangler rollback <version-id>`.
 (dispatched by the cron above; its own `23,53 * * * *` schedule the backstop; inert without the `ITS_HEALTH_TOKEN`
 repo secret) keeps one `its-alert` issue open on `late` / `failing`, `human_needed`, `dispatch_failed`,
 `mail_failing`, `settings_stale` or `unsynced` for 30+ min, or `health_unreachable` (two failed reads), and closes
-it when healthy. The watchdog's `runner_silent` push is the faster alert. The verdict is the first of the contract's `REASONS`. **Outcome codes**: runner/README.md
+it when healthy. `scan_failing` / `solve_failing` are `degraded` for a blip and `failing` once stalled: no good read,
+or no good solve, for `STALL_AFTER_SEC` (an hour) while runners kept reporting, a run handoff included (rules.ts
+`runnerOf`'s stamps); the page and the Jobs page's ITS bot row then say 不調: no recovery for over an hour. The watchdog's `runner_silent` push is the faster alert. The verdict is the first of the contract's `REASONS`. **Outcome codes**: runner/README.md
 "Outcome codes".
 
 | Reason | Do |

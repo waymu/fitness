@@ -52,6 +52,8 @@
   "its.reason.banned": "The booking site blocked it. The next run resumes from another connection.",
   "its.reason.scan_failing": "Checking for rooms failed {n} times in a row.",
   "its.reason.solve_failing": "The CAPTCHA keeps failing.",
+  "its.reason.solve_failingStalled": "The CAPTCHA hasn't passed for over an hour, so no rooms are being checked.",
+  "its.reason.scan_failingStalled": "Checking for rooms keeps failing and hasn't recovered for over an hour.",
   "its.reason.unsynced": "Some bookings aren't recorded yet.",
   "its.fact.dispatch": "Start",
   "its.fact.dispatchFailed": "failed ({status})",
