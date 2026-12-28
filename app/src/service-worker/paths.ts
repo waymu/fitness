@@ -79,7 +79,7 @@ export const isMapLibre = (path: string): boolean => /\/_app\/immutable\/(chunks
  *  with English on), the wedding board's (`wedding`), ごはん's barcode decoder (`scan`, its wasm beside it, ~400 KB
  *  on the wire), 英語すごろく (`sg`: its word lists, ~150 KB, and its code and the speech test's, ~300 KB: played a few
  *  times a month), 保存した場所 (`places`, its search data `places-kinds`, `places-gazetteer`: lib/places/facets.ts, ~13
- *  and ~17 KB; one phone's), 予定調整カレンダー (`cal`), the museum's inside (`museum`,
+ *  and ~17 KB; one phone's), 日程調整カレンダー (`cal`), the museum's inside (`museum`,
  *  ~85 KB: drawn with its models, the room cache's on first use) and the island's editor (`editor`, ~45 KB), with their
  *  components' stylesheets (`assets/<name>.<hash>.css`: the desk's, the editor's, the wedding sheet's). Not precached (the English ones change with every string): kept once used, and carried by each install after that. */
 const isFeatureChunk = (path: string): boolean => /\/_app\/immutable\/((?:chunks\/(en(-[\w-]+)?|wedding|scan|sg|fin|museum|editor|places|cal)\.[\w-]+\.js)|(?:assets\/(en(-[\w-]+)?|wedding|scan|sg|fin|museum|editor|places|cal)\.[\w-]+\.css)|assets\/zxing_reader\.[\w-]+\.wasm|assets\/places-(kinds|gazetteer)\.[\w-]+\.json)$/.test(path);

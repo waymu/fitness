@@ -1,6 +1,6 @@
-// 予定調整カレンダー's contract (contract/calendar.ts): the ids and months, the dates of the months, a row's packed marks
-// read and patched, the draft rules (NFKC duplicates), the readers of a calendar, a write's cells and a mark reply, the
-// link's expiry.
+// カレンダー's contract (contract/calendar.ts): the ids and months, the dates of the months, a row's packed marks read
+// and patched, the draft rules (NFKC duplicates, the options), the readers of a calendar, a write's cells and a mark
+// reply, the link's expiry.
 import { describe, expect, it } from 'vitest';
 import {
   CAL_CELLS_MAX, CAL_MEMBERS_MAX, calCellsOf, calDataOf, calDates, calDraftOf, calMarkReplyOf, calNameKey, calShareDays, inCalRange, isCalId, isCalMemberId,
@@ -64,6 +64,8 @@ describe('the draft rules', () => {
     expect(calDraftOf({ ...ok, members: undefined, opts: { type: 'avail', theme: 'fish', to: ' 陽菜\u200b ' } })).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [], opts: { type: 'avail', theme: 'fish', to: '陽菜' } });
     expect(calDraftOf({ ...ok, opts: { type: 'avail' } })).toMatchObject({ members: [], opts: { type: 'avail', theme: 'plain', to: '' } });
     expect(calDraftOf({ ...ok, opts: { type: 'avail', to: 'あ'.repeat(16) } })).not.toHaveProperty('problem');
+    expect(calDraftOf({ ...ok, opts: { type: 'avail', to: ' \u200b ' } })).toMatchObject({ opts: { to: '' } });
+    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'dark' } })).toMatchObject({ opts: POLL });
     for (const to of ['あ'.repeat(17), 3, 'a'.repeat(200)]) expect(calDraftOf({ ...ok, opts: { type: 'avail', to } }), String(to)).toEqual({ problem: 'to' });
     for (const opts of [null, 'avail', { type: 'other' }, { type: 'avail', theme: 'dark' }]) expect(calDraftOf({ ...ok, opts }), JSON.stringify(opts)).toEqual({ problem: 'opts' });
   });

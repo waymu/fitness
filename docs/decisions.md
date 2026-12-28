@@ -14,7 +14,7 @@ a decision is deliberate: edit its line, never let it drift.
 - **Local-first sync:** paint from the snapshot, queue optimistic taps ([backend](backend.md#write-queue)). Why: a tap
   never waits for the network.
 - **The record takes only what the app reads:** known types and persons only. Why: no code for rows nobody produces.
-- **予定調整カレンダー** ([calendar](calendar.md)): side tables, a member's marks one row patched per cell; friends pick
+- **日程調整カレンダー** ([calendar](calendar.md)): side tables, a member's marks one row patched per cell; friends pick
   only our names. Why: cheap rows, no lost edits, a delete takes its links.
 - **空き予定** ([calendar](calendar.md#空き予定)): a calendar type, not a page of its own: our one row, its link
   read-only (the relay refuses a friend's mark), the fish theme a switch drawn in code. Why: one model, link and viewer.

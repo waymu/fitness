@@ -1,7 +1,7 @@
 // 共有 (docs/sharing.md; trips' docs/travel.md "Sharing"): a link a member makes so a friend without a key sees a part
 // of ours read-only, until it expires or is turned off. A share is a kind and its ref: `trips` (the whole trips page)
 // or `trails` (every trail: the guide's and every registered hike, anyone's, with all their photos), nothing picked
-// (ref SHARE_REF); `calendar` (one 予定調整カレンダー, ref its id: contract/calendar.ts, friends marking). Shared by
+// (ref SHARE_REF); `calendar` (one カレンダー, ref its id: contract/calendar.ts; friends mark a 日程調整 one). Shared by
 // the relay (relay/src/share.ts: the tables, the API, `POST /share`, `GET /share/p/…`) and the app (the 共有 page, the
 // friends' viewer at https://umeway.github.io/#<token>, shareUrl). A kind is a registry entry (SHARE_KINDS: the record
 // tables its snapshot may read, its fields, its size at most) served by the relay per visit (`POST /share`, visits

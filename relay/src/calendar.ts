@@ -12,8 +12,8 @@ import {
 } from '../../app/src/lib/contract/calendar.ts';
 import { newShareId, shareExp, type SharePreset, type ShareRow } from '../../app/src/lib/contract/share.ts';
 import { randomHex } from '../../app/src/lib/contract/hex.ts';
-import { fail, inserted, iso, jsonOf, type Rec, type Sql } from './sql.ts';
-import { isRec } from '../../app/src/lib/contract/guards.ts';
+import { fail, inserted, iso, jsonOf, type Bind, type Rec, type Sql } from './sql.ts';
+import { isRec, oneOf } from '../../app/src/lib/contract/guards.ts';
 
 /** The tables (storeSchema.ts MIGRATIONS step 22): a calendar a row; a member's marks in it a row (CalRow JSON). */
 export const CAL_TABLES = [
@@ -21,7 +21,7 @@ export const CAL_TABLES = [
   'CREATE TABLE IF NOT EXISTS cal_mark (cal TEXT NOT NULL, member TEXT NOT NULL, marks TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (cal, member)) WITHOUT ROWID'
 ];
 /** storeSchema.ts's step `2026-12-28-cal-opts`: a calendar's options column (CalOpts JSON; a row from before it, `{}`:
- *  a 予定調整 one), once (no row rewritten). */
+ *  a 日程調整 one), once (no row rewritten). */
 export function addCalOpts(sql: Sql): void {
   if (!sql.exec<{ name: string }>('PRAGMA table_info(cal)').toArray().some((r) => r.name === 'opts')) sql.exec("ALTER TABLE cal ADD COLUMN opts TEXT NOT NULL DEFAULT '{}'");
 }
@@ -30,7 +30,7 @@ const AVAIL_NAME = 'わたしたち';
 
 const CAL_ACTIONS = ['cal_list', 'cal_get', 'cal_save', 'cal_del', 'cal_mark'] as const;
 export type CalAction = (typeof CAL_ACTIONS)[number];
-export const isCalAction = (v: unknown): v is CalAction => (CAL_ACTIONS as readonly unknown[]).includes(v);
+export const isCalAction = oneOf(CAL_ACTIONS);
 
 /** What a calendar asks of 共有 (share.ts ShareCore): its newest live link, a new one, the live ones' expiry moved on
  *  to a horizon, every one of them deleted (with their visits). */
@@ -53,6 +53,8 @@ export interface CalIO {
 
 type CalCols = { id: string; title: string; months: string; members: string; opts: string; by: string; at: string; upd: string };
 const COLS = 'id, title, months, members, opts, by, at, upd';
+const INSERT_CAL = `INTO cal (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+type Out = Rec & { ok: boolean };
 const STALE: CalMarkReply = { ok: false, error: 'stale' };
 const BAD: CalMarkReply = { ok: false, error: 'bad' };
 
@@ -60,6 +62,28 @@ const BAD: CalMarkReply = { ok: false, error: 'bad' };
 const defOf = (r: CalCols): CalDef => ({
   id: r.id, title: r.title, months: JSON.parse(r.months) as string[], members: JSON.parse(r.members) as CalMember[], opts: calOptsOf(JSON.parse(r.opts)), by: r.by as Who, at: r.at, upd: r.upd
 });
+/** A calendar as its row's values, in COLS's order (defOf's inverse). */
+const valsOf = (c: CalDef): Bind[] => [c.id, c.title, JSON.stringify(c.months), JSON.stringify(c.members), JSON.stringify(c.opts), c.by, c.at, c.upd];
+
+/** A dump's `cal` row as a calendar, or null (skipped): its id, `by` and times; the draft rules (calDraftOf), the title
+ *  as kept, each member with its own id, once. Options none (a dump from before them) or without a type (`{}`: a row
+ *  from before them, dumped as it was): a 日程調整 one; there but no object: skipped, never read as one friends may
+ *  mark. An `avail` one's member the one the relay made, its name as kept. */
+function calOfRow(r: unknown): CalDef | null {
+  const [id, title, months, members, by, at, upd, opts] = Array.isArray(r) ? (r as unknown[]) : [];
+  const o = opts === undefined ? {} : jsonOf(opts), mb = jsonOf(members);
+  if (!isCalId(id) || !isWho(by) || !isIsoAt(at) || !isIsoAt(upd) || !isRec(o) || !Array.isArray(mb)) return null;
+  const d = calDraftOf({ title, months: jsonOf(months), members: mb, opts: o.type === undefined ? undefined : o });
+  const ids = mb.map((x) => (isRec(x) ? x.id : undefined));
+  if ('problem' in d || d.title !== title || !ids.every(isCalMemberId) || new Set(ids).size !== ids.length) return null;
+  let kept: CalMember[] = d.members.map((x, i) => ({ id: ids[i], name: x.name }));
+  if (d.opts.type === 'avail') {
+    const name = mb.length === 1 && isRec(mb[0]) ? mb[0].name : null;
+    if (typeof name !== 'string' || !name || calName(name) !== name || [...name].length > CAL_NAME_MAX) return null;
+    kept = [{ id: ids[0], name }];
+  }
+  return { id, title: d.title, months: d.months, members: kept, opts: d.opts, by, at, upd };
+}
 
 export class CalCore {
   constructor(private io: CalIO) {}
@@ -79,6 +103,11 @@ export class CalCore {
     const out: CalMarks = {};
     for (const r of this.io.sql.exec<{ member: string; marks: string }>('SELECT member, marks FROM cal_mark WHERE cal = ?', id).toArray()) out[r.member] = JSON.parse(r.marks) as CalRow;
     return out;
+  }
+  /** A member's row written (`at` its time), deleted when it has no mark left. */
+  private put(id: string, m: string, row: CalRow, at: string): void {
+    if (Object.keys(row).length) this.io.sql.exec('INSERT INTO cal_mark (cal, member, marks, at) VALUES (?, ?, ?, ?) ON CONFLICT (cal, member) DO UPDATE SET marks = excluded.marks, at = excluded.at', id, m, JSON.stringify(row), at);
+    else this.io.sql.exec('DELETE FROM cal_mark WHERE cal = ? AND member = ?', id, m);
   }
 
   /** A calendar's data (its share's snapshot, a mark's reply): 1 + M rows by its primary key; null when there's none. */
@@ -104,9 +133,7 @@ export class CalCore {
       if (friend && d.opts.type === 'avail') return BAD;
       if (!d.members.some((x) => x.id === m) || !cells.every(([date]) => inCalRange(d.months, date))) return STALE;
       const held = this.io.sql.exec<{ marks: string }>('SELECT marks FROM cal_mark WHERE cal = ? AND member = ?', id, m).toArray()[0];
-      const next = withCells(held ? (JSON.parse(held.marks) as CalRow) : {}, d.months, cells);
-      if (!Object.keys(next).length) this.io.sql.exec('DELETE FROM cal_mark WHERE cal = ? AND member = ?', id, m);
-      else this.io.sql.exec('INSERT INTO cal_mark (cal, member, marks, at) VALUES (?, ?, ?, ?) ON CONFLICT (cal, member) DO UPDATE SET marks = excluded.marks, at = excluded.at', id, m, JSON.stringify(next), iso(this.io.now()));
+      this.put(id, m, withCells(held ? (JSON.parse(held.marks) as CalRow) : {}, d.months, cells), iso(this.io.now()));
       return { ok: true, data: this.dataOf(d) };
     });
   }
@@ -114,7 +141,7 @@ export class CalCore {
   // ---------------------------------------------------------------- the members' actions
 
   /** A phone's `/api` calendar action (any of the three keys). */
-  api(me: Who, action: CalAction, b: Rec): Rec & { ok: boolean } {
+  api(me: Who, action: CalAction, b: Rec): Out {
     switch (action) {
       case 'cal_list': return this.list();
       case 'cal_get': return this.get(b);
@@ -124,16 +151,15 @@ export class CalCore {
     }
   }
 
-  /** `cal_list {}`: every calendar, the newest `upd` first, with its marking members' count (`n`) and newest live link. */
-  private list(): Rec & { ok: boolean } {
-    const n = new Map(this.io.sql.exec<{ cal: string; n: number }>('SELECT cal, count(*) AS n FROM cal_mark GROUP BY cal').toArray().map((r) => [r.cal, Number(r.n)]));
+  /** `cal_list {}`: every calendar, the newest `upd` first, with its newest live link (no marks read). */
+  private list(): Out {
     const live = this.io.shares.liveAll();
-    const cals = this.io.sql.exec<CalCols>(`SELECT ${COLS} FROM cal ORDER BY upd DESC, id`).toArray().map((r) => ({ ...defOf(r), n: n.get(r.id) ?? 0, share: live.get(r.id) ?? null }));
+    const cals = this.io.sql.exec<CalCols>(`SELECT ${COLS} FROM cal ORDER BY upd DESC, id`).toArray().map((r) => ({ ...defOf(r), share: live.get(r.id) ?? null }));
     return { ok: true, cals };
   }
 
   /** `cal_get {id}`: the calendar, its marks, its newest live link; `bad_request` `gone` when there's none. */
-  private get(b: Rec): Rec & { ok: boolean } {
+  private get(b: Rec): Out {
     if (!isCalId(b.id)) return fail('bad_request');
     const r = this.row(b.id);
     if (!r) return fail('bad_request', 'gone');
@@ -143,67 +169,60 @@ export class CalCore {
   /** `cal_save {id?, upd?, title, months, members, opts?}` (calDraftOf's rules). Without `id`: a new calendar and its
    *  link (calShareDays), `cap` past CAL_LIVE_MAX; an `avail` one given its one member. With it: `upd` must be the
    *  stored one (else `stale`: nothing changed), the type the stored one (else `type`: a type is fixed); kept ids
-   *  renamed, new names given ids, a removed member's row deleted (an `avail` one's member kept as it is: its
-   *  theme and greeting change), the months no longer chosen cut from every row (a row emptied deleted), and when the
-   *  months change, the live links that end before the new horizon moved on to it (a title or members edit leaves a
-   *  link's chosen expiry as it is). */
-  private save(me: Who, b: Rec): Rec & { ok: boolean } {
+   *  renamed, new names given ids, a removed member's row deleted (an `avail` one's member kept as it is), the months
+   *  no longer chosen cut from every row (a row emptied deleted), and when the months change, the live links that end
+   *  before the new horizon moved on to it (a title or members edit leaves a link's chosen expiry as it is). */
+  private save(me: Who, b: Rec): Out {
     const op = b.id === undefined ? 'make' : 'edit';
     const r = this.io.tx(() => (op === 'make' ? this.make(me, b) : this.edit(b)));
     this.io.log?.('cal', { op, ok: r.ok, ...(r.ok ? {} : { why: typeof r.detail === 'string' && ['cap', 'stale', 'gone', 'type'].includes(r.detail) ? r.detail : 'bad' }) });
     return r;
   }
 
-  private make(me: Who, b: Rec): Rec & { ok: boolean } {
+  private make(me: Who, b: Rec): Out {
     const d = calDraftOf(b);
     if ('problem' in d) return fail('bad_request', d.problem);
     if (Number(this.io.sql.exec<{ n: number }>('SELECT count(*) AS n FROM cal').toArray()[0]?.n ?? 0) >= CAL_LIVE_MAX) return fail('bad_request', 'cap');
-    const now = this.io.now(), at = iso(now);
+    const now = this.io.now(), at = iso(now), taken = new Set<string>();
     let id: string;
     do id = newShareId();
     while (this.row(id));
-    const taken = new Set<string>();
     const members = (d.opts.type === 'avail' ? [{ name: AVAIL_NAME }] : d.members).map((x) => ({ id: this.memberId(taken), name: x.name }));
-    this.io.sql.exec('INSERT INTO cal (id, title, months, members, opts, by, at, upd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, d.title, JSON.stringify(d.months), JSON.stringify(members), JSON.stringify(d.opts), me, at, at);
-    const share = this.io.shares.add(me, id, calShareDays(d.months, now));
-    return { ok: true, cal: defOf(this.row(id)!), share };
+    const cal: CalDef = { id, title: d.title, months: d.months, members, opts: d.opts, by: me, at, upd: at };
+    this.io.sql.exec(`INSERT ${INSERT_CAL}`, ...valsOf(cal));
+    return { ok: true, cal, share: this.io.shares.add(me, id, calShareDays(d.months, now)) };
   }
 
-  private edit(b: Rec): Rec & { ok: boolean } {
+  private edit(b: Rec): Out {
     if (!isCalId(b.id) || typeof b.upd !== 'string') return fail('bad_request');
     const d = calDraftOf(b);
     if ('problem' in d) return fail('bad_request', d.problem);
     const r = this.row(b.id);
     if (!r) return fail('bad_request', 'gone');
     if (r.upd !== b.upd) return fail('bad_request', 'stale');
-    const was = defOf(r), now = this.io.now();
+    const was = defOf(r), now = this.io.now(), at = iso(now);
     if (d.opts.type !== was.opts.type) return fail('bad_request', 'type');
-    const known = new Set(was.members.map((x) => x.id)), taken = new Set(known), kept = new Set<string>();
-    // (a kept id once; an id the calendar never had, or one given twice, is a new name's; an `avail` one's its own)
-    const members = d.opts.type === 'avail'
-      ? was.members.map((x) => (kept.add(x.id), x))
-      : d.members.map((x) => (x.id && known.has(x.id) && !kept.has(x.id) ? (kept.add(x.id), { id: x.id, name: x.name }) : { id: this.memberId(taken), name: x.name }));
-    for (const id of known) if (!kept.has(id)) this.io.sql.exec('DELETE FROM cal_mark WHERE cal = ? AND member = ?', r.id, id);
-    const monthsChanged = was.months.join() !== d.months.join();
+    // (a member kept by its id, the draft's ids being distinct; an id the calendar never had is a new name's)
+    const known = new Set(was.members.map((x) => x.id)), taken = new Set(known);
+    const members = d.opts.type === 'avail' ? was.members : d.members.map((x) => ({ id: x.id && known.has(x.id) ? x.id : this.memberId(taken), name: x.name }));
+    const ids = new Set(members.map((x) => x.id));
+    for (const id of known) if (!ids.has(id)) this.io.sql.exec('DELETE FROM cal_mark WHERE cal = ? AND member = ?', r.id, id);
     if (was.months.some((m) => !d.months.includes(m))) {
-      for (const x of this.io.sql.exec<{ member: string; marks: string }>('SELECT member, marks FROM cal_mark WHERE cal = ?', r.id).toArray()) {
-        const row = JSON.parse(x.marks) as CalRow;
+      for (const [member, row] of Object.entries(this.marksOf(r.id))) {
         const next = Object.fromEntries(Object.entries(row).filter(([m]) => d.months.includes(m)));
-        if (Object.keys(next).length === Object.keys(row).length) continue;
-        if (Object.keys(next).length) this.io.sql.exec('UPDATE cal_mark SET marks = ?, at = ? WHERE cal = ? AND member = ?', JSON.stringify(next), iso(now), r.id, x.member);
-        else this.io.sql.exec('DELETE FROM cal_mark WHERE cal = ? AND member = ?', r.id, x.member);
+        if (Object.keys(next).length !== Object.keys(row).length) this.put(r.id, member, next, at);
       }
     }
     // (`upd` always moves on: a save in the same millisecond as the last is still another version)
     const upd = iso(Math.max(now, Date.parse(r.upd) + 1));
     this.io.sql.exec('UPDATE cal SET title = ?, months = ?, members = ?, opts = ?, upd = ? WHERE id = ?', d.title, JSON.stringify(d.months), JSON.stringify(members), JSON.stringify(d.opts), upd, r.id);
-    if (monthsChanged) this.io.shares.extend(r.id, shareExp(now, calShareDays(d.months, now)));
-    return { ok: true, cal: defOf(this.row(r.id)!), share: this.io.shares.live(r.id) };
+    if (was.months.join() !== d.months.join()) this.io.shares.extend(r.id, shareExp(now, calShareDays(d.months, now)));
+    return { ok: true, cal: { ...was, title: d.title, months: d.months, members, opts: d.opts, upd }, share: this.io.shares.live(r.id) };
   }
 
   /** `cal_del {id}`: the calendar, its marks and its links (their visits too: the link then answers gone `off`). One
    *  already gone is ok. */
-  private del(b: Rec): Rec & { ok: boolean } {
+  private del(b: Rec): Out {
     if (!isCalId(b.id)) return fail('bad_request');
     const id = b.id;
     this.io.tx(() => {
@@ -218,7 +237,7 @@ export class CalCore {
   /** `cal_mark {id, m, c}`: the friends' write's core (apply) on a member's key, none of the friends' budgets. Its
    *  refusals are `/api` Fails with the CalMarkReply error as the detail: `bad` (malformed), `gone` (no such
    *  calendar), `stale` (the member or a date not in it); else the CalMarkReply ok body. */
-  private mark(b: Rec): Rec & { ok: boolean } {
+  private mark(b: Rec): Out {
     const cells = calCellsOf(b.c);
     if (!isCalId(b.id) || !isCalMemberId(b.m) || !cells) return fail('bad_request', 'bad');
     const r = this.apply(b.id, b.m, cells);
@@ -236,41 +255,22 @@ export class CalCore {
     return { cal, cal_mark };
   }
 
-  /** A dump's rows into the record (inside the load's transaction): a calendar once by its id (the draft rules, its
-   *  members' ids; its options, none in a dump from before them: a 予定調整 one; an `avail` one with its one member), a
-   *  member's marks once (its calendar held and naming it; calDataOf against the calendar). One held is kept as it is;
-   *  the rest counted `skipped`. */
+  /** A dump's rows into the record (inside the load's transaction): a calendar once by its id (calOfRow), a member's
+   *  marks once (its calendar held and naming it; calDataOf against the calendar). One held is kept as it is; the rest
+   *  counted `skipped`. */
   load(rows: { cal?: unknown[]; cal_mark?: unknown[] }): { cal: number; cal_mark: number; skipped: number } {
     const out = { cal: 0, cal_mark: 0, skipped: 0 };
     for (const r of rows.cal ?? []) {
-      const [id, title, months, members, by, at, upd, opts] = Array.isArray(r) ? (r as unknown[]) : [];
-      // (no options, a dump from before them, or `{}`, a row from before them dumped as it was: a 予定調整 one; options
-      // there but no object: the row skipped, never read as one friends may mark)
-      const op = opts === undefined ? undefined : jsonOf(opts);
-      const ms = jsonOf(months), mb = jsonOf(members);
-      const d = opts !== undefined && !isRec(op) ? { problem: 'opts' } : calDraftOf({ title, months: ms, members: mb, opts: isRec(op) && op.type === undefined ? undefined : op });
-      const ids = Array.isArray(mb) ? mb.map((x) => (x as { id?: unknown })?.id) : [];
-      const avail = !('problem' in d) && d.opts.type === 'avail';
-      // (an `avail` one's member as the relay made it: one, its name kept)
-      const one = avail && Array.isArray(mb) && mb.length === 1 ? (mb[0] as { name?: unknown }).name : null;
-      if (!isCalId(id) || 'problem' in d || typeof title !== 'string' || d.title !== title || !isWho(by) || !isIsoAt(at) || !isIsoAt(upd) || !ids.every(isCalMemberId) || new Set(ids).size !== ids.length
-        || (avail && (typeof one !== 'string' || !one || calName(one) !== one || [...one].length > CAL_NAME_MAX))) {
-        out.skipped++;
-        continue;
-      }
-      const mem = avail ? [{ id: ids[0] as string, name: one as string }] : d.members.map((x, i) => ({ id: ids[i] as string, name: x.name }));
-      if (inserted(this.io.sql, 'INSERT OR IGNORE INTO cal (id, title, months, members, opts, by, at, upd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, d.title, JSON.stringify(d.months), JSON.stringify(mem), JSON.stringify(d.opts), by, at, upd)) out.cal++;
+      const c = calOfRow(r);
+      if (!c) out.skipped++;
+      else if (inserted(this.io.sql, `INSERT OR IGNORE ${INSERT_CAL}`, ...valsOf(c))) out.cal++;
     }
     for (const r of rows.cal_mark ?? []) {
       const [cal, member, marks, at] = Array.isArray(r) ? (r as unknown[]) : [];
       const c = isCalId(cal) ? this.row(cal) : undefined;
-      const def = c && defOf(c);
-      const row = jsonOf(marks);
-      const data = def && isCalMemberId(member) && def.members.some((x) => x.id === member) && row && typeof row === 'object'
-        ? calDataOf({ id: def.id, title: def.title, months: def.months, members: def.members, marks: { [member]: row }, opts: def.opts, upd: def.upd })
-        : null;
-      const kept = data?.marks[member as string];
-      if (!data || !kept || !Object.keys(kept).length || !isIsoAt(at)) {
+      // (the marks as the calendar's data reads them: a member's, of its months; none left, skipped)
+      const kept = c && isCalMemberId(member) ? calDataOf({ ...defOf(c), marks: { [member]: jsonOf(marks) } })?.marks[member] : undefined;
+      if (!kept || !isIsoAt(at)) {
         out.skipped++;
         continue;
       }

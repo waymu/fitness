@@ -1,10 +1,12 @@
-// カレンダー's member side (api.ts): the actions' bodies, the months in words, the paste box's names and 編集's rows
+// カレンダー's member side (api.ts): the actions' bodies, the months and a link in words, the paste box's names and 編集's rows
 // (a twin by calNameKey, past 16 characters, past 30), and appIO: cal_get / cal_mark as the board takes them.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureTransport } from '#lib/sync/transport.ts';
 import { i18n } from '#lib/i18n/index.ts';
+import '#lib/i18n/calendar.ts';
 import { calDraftOf, calName } from '#lib/contract/calendar.ts';
-import { delCal, getCal, listCals, markCal, monthsText, pastedNames, rowProblems, saveCal, takeBulk } from './api.ts';
+import type { ShareRow } from '#lib/contract/share.ts';
+import { delCal, getCal, listCals, linkText, liveOf, markCal, monthsText, pastedNames, rowProblems, saveCal, takeBulk } from './api.ts';
 import { appIO } from './appIO.ts';
 
 vi.mock('#lib/sync/storage.ts', async (orig) => ({ ...(await orig<object>()), getKey: () => 'a'.repeat(64) }));
@@ -37,7 +39,7 @@ describe('the actions', () => {
       { id: ID, m: M, c: [['2027-01-02', 'o']], action: 'cal_mark' }
     ]);
   });
-  it('a calendar read with its options as the contract reads them (none, from a relay before them: 予定調整)', async () => {
+  it('a calendar read with its options as the contract reads them (none, from a relay before them: 日程調整)', async () => {
     relay({ ok: true, cals: [CAL, { ...CAL, opts: AVAIL }] });
     const r = await listCals();
     expect(r.ok && r.cals.map((c) => c.opts)).toEqual([POLL, AVAIL]);
@@ -81,6 +83,13 @@ describe('the words', () => {
     }
     // (a locale asked is the month names' too, whatever the app's)
     expect(monthsText(['2027-01', '2027-02'], 'en')).toBe('Jan · Feb 2027');
+  });
+  it('a link while it’s live: 共有中 · its last day; ended or turned off, リンクなし', () => {
+    const row = { exp: '2027-03-14T15:00:00.000Z', off: null } as ShareRow, now = Date.parse('2027-03-01T00:00:00Z');
+    expect(linkText(liveOf(row, now))).toBe('共有中 · 2027/3/15まで');
+    expect(liveOf(row, Date.parse(row.exp))).toBeNull();
+    expect(liveOf({ ...row, off: '2027-03-02T00:00:00.000Z' }, now)).toBeNull();
+    expect(linkText(null)).toBe('リンクなし');
   });
 });
 

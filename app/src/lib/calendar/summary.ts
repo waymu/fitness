@@ -1,8 +1,9 @@
 // The calendar's tallies (docs/calendar.md "The board"): a day's ○ · △ · ✕ · 未入力, its tint, ◎; the best days
-// (候補日); who has answered; a day's name as the board says it. Pure (the shown language's words).
-import { markAt, type CalData, type CalMark, type CalMember, type CalRow } from '#lib/contract/calendar.ts';
-import { i18n } from '#lib/i18n/index.ts';
-import { formatDate } from '#lib/i18n/format.ts';
+// (候補日); who has answered; a day's name and a month's holidays as the boards say them. Pure (the shown language's
+// words).
+import { calDates, markAt, type CalData, type CalMark, type CalMember, type CalRow } from '#lib/contract/calendar.ts';
+import { i18n, t } from '#lib/i18n/index.ts';
+import { formatDate, md } from '#lib/i18n/format.ts';
 import { pick } from '#lib/i18n/pair.ts';
 import { jpHoliday } from './jpHolidays.ts';
 
@@ -58,8 +59,14 @@ export function answered(data: CalData): { done: CalMember[]; todo: CalMember[] 
 /** A member's mark on a day ('' none). */
 export const myMark = (data: CalData, id: string | null, date: string): CalMark | '' => (id ? markAt(data.marks[id] ?? {}, date) : '');
 
-/** `1月11日（月）成人の日` / `Mon, Jan 11 · Coming of Age Day` (formatDate's, in the shown language). */
-export function dayName(date: string): string {
+/** `1月11日（月）成人の日` / `Mon, Jan 11 · Coming of Age Day` (formatDate's, in the shown language); （今日） when it's
+ *  `today` (a cell's spoken name). */
+export function dayName(date: string, today?: string): string {
   const h = jpHoliday(date), l = i18n.locale;
-  return h ? `${formatDate(date)}${l === 'ja' ? '' : ' · '}${pick(h, l)}` : formatDate(date);
+  const name = h ? `${formatDate(date)}${l === 'ja' ? '' : ' · '}${pick(h, l)}` : formatDate(date);
+  return date === today ? `${name}${t('calboard.today')}` : name;
 }
+
+/** A month's (`YYYY-MM`) holidays as a board lists them under its grid, `1/1 元日 · 1/11 成人の日` ('' none). */
+export const monthHolidays = (month: string): string =>
+  calDates([month]).flatMap((d) => { const h = jpHoliday(d); return h ? [`${md(d)} ${pick(h, i18n.locale)}`] : []; }).join(' · ');

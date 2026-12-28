@@ -1,9 +1,12 @@
-// The friends' mark write (src/pub/calendar/markWrite.ts): `{t, m, c}` as text/plain, no credentials, no referrer,
-// keepalive when asked; the replies read through contract/calendar.ts (gone's why dropped: the page reads the link
-// again for its card); a 429 or an answer not ours (403, 500, an error page) is busy; no answer is offline.
+// A calendar link's relay (src/pub/calendar/linkIO.ts). The mark write: `{t, m, c}` as text/plain, no credentials, no
+// referrer, keepalive when asked; the replies read through contract/calendar.ts (gone's why dropped: the page reads the
+// link again for its card); a 429 or an answer not ours (403, 500, an error page) is busy; no answer is offline. The
+// CalIO: a read's calendar; gone (a read's with its reply, a write's bare, a read that isn't a calendar as off) handed
+// to the page.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CalCell } from '#lib/contract/calendar.ts';
-import { markWrite } from './markWrite.ts';
+import { configureTransport, relayUrl } from '#lib/sync/transport.ts';
+import { linkIO, markWrite } from './linkIO.ts';
 
 const T = 'abcdefghijklmnopqrstuv';
 const URL = 'https://relay.test/share/mark';
@@ -46,5 +49,36 @@ describe('markWrite', () => {
     const off = { ok: false, error: 'offline' };
     expect(await mark(vi.fn(async () => { throw new TypeError('Failed to fetch'); }))).toEqual(off);
     expect(await mark(answer({}), false, '')).toEqual(off);
+  });
+});
+
+describe('linkIO', () => {
+  /** The link's CalIO over a relay answering `read` to /share and `mark` to /share/mark; `gone` what the page was handed. */
+  function io(read: unknown, mark: unknown = {}) {
+    configureTransport({ url: 'https://relay.test/api' });
+    vi.stubGlobal('fetch', vi.fn(async (u: RequestInfo | URL) => new Response(JSON.stringify(String(u).endsWith('/share') ? read : mark))));
+    const gone: unknown[] = [];
+    return { gone, io: linkIO(T, (r) => void gone.push(r ?? 'read again')) };
+  }
+  const was = relayUrl('/api');
+  afterEach(() => configureTransport({ url: was }));
+
+  it('a read: the calendar; gone handed with its reply; a read not a calendar as off', async () => {
+    let x = io({ ok: true, kind: 'calendar', ref: DATA.id, exp: 'e', data: { cal: DATA } });
+    expect(await x.io.read()).toMatchObject({ ok: true, data: { id: DATA.id, title: '新年会' } });
+    expect(x.gone).toEqual([]);
+    x = io({ ok: false, error: 'gone', why: 'expired', exp: 'e' });
+    expect(await x.io.read()).toEqual({ ok: false, error: 'gone' });
+    expect(x.gone).toEqual([{ ok: false, error: 'gone', why: 'expired', exp: 'e' }]);
+    x = io({ ok: true, kind: 'trips', ref: 'all', exp: 'e', data: {} });
+    expect(await x.io.read()).toEqual({ ok: false, error: 'gone' });
+    expect(x.gone).toEqual([{ ok: false, error: 'gone', why: 'off' }]);
+  });
+  it('a write: its reply; gone hands the page a read again', async () => {
+    let x = io({}, { ok: true, data: DATA });
+    expect((await x.io.write('aaaaaaaa', C)).ok).toBe(true);
+    x = io({}, { ok: false, error: 'gone', why: 'off' });
+    expect(await x.io.write('aaaaaaaa', C)).toEqual({ ok: false, error: 'gone' });
+    expect(x.gone).toEqual(['read again']);
   });
 });

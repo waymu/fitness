@@ -1,15 +1,14 @@
 <script lang="ts">
   // カレンダー's form (its sheet's last level; the sheet's verb 作成 / 保存 calls `submit`): 種類 (a new calendar's only:
-  // 日程調整 | 空き予定, a line under it saying what it is; fixed once made), タイトル, 月（6か月まで）, then a 日程調整 one's
-  // members, or a 空き予定 one's 呼びかけ (the name its link greets: 「陽菜、会いたいよ！」, said under it) and 見た目 (魚の
-  // テーマ, a switch). A new calendar's members come from the paste box (a name a line, the chips under it); 編集's are
-  // rows that keep each member's id (a rename keeps its marks), with ＋ and まとめて追加. A problem (no title, no month,
-  // no member, a name in coral) is said under the form on 作成, nothing sent. 保存 that drops members who have marks
-  // asks first (「{names}の入力も削除されます」). Someone else's save in between (`stale`): the calendar read again and
-  // said (他の人が変更しました…), this form's own changes kept where the other's didn't touch, else the form as it now is.
+  // 日程調整 | 空き予定, a line under it saying what it is; fixed once made), タイトル, 月（6か月まで）, then a 日程調整
+  // one's members (new: the paste box, MemberPaste; 編集: MemberRows, ids kept through a rename) or a 空き予定 one's
+  // 呼びかけ (the name its link greets, the greeting said under it) and 見た目 (魚のテーマ, a switch). A problem (no
+  // title, no month, no member, a name in coral) is said under the form on 作成, nothing sent; 保存 dropping members who
+  // have marks asks first. Someone else's save in between (`stale`): the calendar read again and said, this form's
+  // changes kept where theirs didn't touch the same part, else the form as the calendar now is.
   import { untrack } from 'svelte';
   import '#lib/i18n/calboard.ts';
-  import { CAL_NAME_MAX, CAL_TITLE_MAX, calName, type CalDef, type CalMarks, type CalOpts, type CalType } from '#lib/contract/calendar.ts';
+  import { CAL_NAME_MAX, CAL_TITLE_MAX, calName, type CalDef, type CalMarks, type CalType } from '#lib/contract/calendar.ts';
   import type { ShareRow } from '#lib/contract/share.ts';
   import { t } from '#lib/i18n/index.ts';
   import { toasts } from '#lib/ui-state/toast.svelte.ts';
@@ -24,7 +23,7 @@
   import { failText } from '../shares/api.ts';
   import { rowMarked } from '#lib/calendar/summary.ts';
 
-  export interface Base { cal: CalDef; marks: CalMarks }
+  interface Base { cal: CalDef; marks: CalMarks }
   interface Props {
     /** The calendar edited (null: a new one). */
     base: Base | null;
@@ -46,6 +45,7 @@
   let type = $state<CalType>(untrack(() => start?.cal.opts.type ?? 'poll'));
   let to = $state(untrack(() => start?.cal.opts.to ?? ''));
   let fish = $state(untrack(() => start?.cal.opts.theme === 'fish'));
+  /** 編集's まとめて追加 box (only ever holding names in a 日程調整 one's 編集). */
   let bulk = $state('');
   let busy = $state(false);
   /** Drawn (‹ ✕ unmount it while a save's re-read is out: nothing is then said or written for a form not there). */
@@ -56,19 +56,28 @@
 
   const editing = $derived(!!base);
   const avail = $derived(type === 'avail');
-  const membersOut = (): CalDraft['members'] =>
-    avail ? [] : editing ? rows.map((r) => (r.id ? { id: r.id, name: calName(r.name) } : { name: calName(r.name) })) : pastedNames(paste).map((c) => ({ name: c.name }));
-  const optsOut = (): CalOpts => (avail ? { type, theme: fish ? 'fish' : 'plain', to: calName(to) } : { type, theme: 'plain', to: '' });
-  /** The greeting as the link will say it (none: no name). */
-  const hi = $derived(calName(to) ? t('calboard.hi', { name: calName(to) }) : '');
-  const sameMembers = (a: readonly { id?: string; name: string }[], b: readonly { id?: string; name: string }[]) =>
-    a.length === b.length && a.every((m, i) => m.id === b[i].id && m.name === b[i].name);
-  const titleChanged = (b: Base | null) => title.trim() !== (b?.cal.title ?? '');
-  const monthsChanged = (b: Base | null) => months.join() !== (b?.cal.months ?? []).join();
-  const membersChanged = (b: Base | null) => !avail && (b ? !sameMembers(membersOut(), b.cal.members) : paste.trim() !== '');
-  const optsChanged = (b: Base | null) => JSON.stringify(optsOut()) !== JSON.stringify(b?.cal.opts ?? { type: 'poll', theme: 'plain', to: '' });
+  const toName = $derived(calName(to));
 
-  export const dirty = (): boolean => titleChanged(base) || monthsChanged(base) || membersChanged(base) || optsChanged(base) || (!avail && bulk.trim() !== '');
+  type Parts = Omit<CalDraft, 'id' | 'upd'>;
+  const PARTS = ['title', 'months', 'members', 'opts'] as const;
+  type Part = (typeof PARTS)[number];
+  /** A new calendar's parts before anything's typed. */
+  const EMPTY: Parts = { title: '', months: [], members: [], opts: { type: 'poll', theme: 'plain', to: '' } };
+  /** What 作成 / 保存 sends (the names cleaned as the relay cleans them). */
+  const draft = (): Parts => ({
+    title: title.trim(),
+    months,
+    members: avail ? [] : editing ? rows.map((r) => (r.id ? { id: r.id, name: calName(r.name) } : { name: calName(r.name) })) : pastedNames(paste).map((c) => ({ name: c.name })),
+    opts: avail ? { type, theme: fish ? 'fish' : 'plain', to: toName } : { type, theme: 'plain', to: '' }
+  });
+  /** The parts `a` changes from `b` (compared as text; a 空き予定 one's members never: its one row is the relay's). */
+  function changes(a: Parts, b: Parts): Part[] {
+    const key = (p: Parts) => [p.title, p.months.join(), JSON.stringify(p.opts.type === 'avail' ? [] : p.members.map((m) => [m.id, m.name])), JSON.stringify(p.opts)];
+    const ka = key(a), kb = key(b);
+    return PARTS.filter((_, i) => ka[i] !== kb[i]);
+  }
+
+  export const dirty = (): boolean => changes(draft(), base?.cal ?? EMPTY).length > 0 || bulk.trim() !== '';
   guardForm(dirty);
 
   /** What stops 作成 / 保存, in words (null: nothing). */
@@ -76,32 +85,25 @@
     if (!title.trim()) return 'cal.need.title';
     if (!months.length) return 'cal.need.months';
     if (avail) return null;
-    const bad = editing ? rowProblems(rows).some(Boolean) : pastedNames(paste).some((c) => c.problem);
-    if (bad) return 'cal.need.fix';
-    if (editing && bulk.trim()) return 'cal.need.bulk';
-    if (!(editing ? rows.length : pastedNames(paste).length)) return 'cal.need.members';
+    const names = editing ? rowProblems(rows) : pastedNames(paste).map((c) => c.problem);
+    if (names.some(Boolean)) return 'cal.need.fix';
+    if (bulk.trim()) return 'cal.need.bulk';
+    if (!names.length) return 'cal.need.members';
     return null;
   });
 
   /** Members who go and have marks (保存 asks first). */
   const goneMarked = $derived.by(() => {
-    if (!base || avail) return [];
-    const kept = new Set(rows.map((r) => r.id).filter(Boolean));
-    return base.cal.members.filter((m) => !kept.has(m.id) && rowMarked(base!.marks[m.id]));
+    const b = base;
+    return b && !avail ? b.cal.members.filter((m) => !rows.some((r) => r.id === m.id) && rowMarked(b.marks[m.id])) : [];
   });
   let asking = $state(false);
 
   let bulkN = 0;
-  /** 編集's まとめて追加 box still holding names: the sound ones added as rows (never lost to 保存), the flagged ones
-   *  left in it, said. */
-  function bulkToRows() {
-    if (!editing || avail || !bulk.trim()) return;
-    ({ rows, bulk } = takeBulk(rows, bulk, () => `b${++bulkN}`));
-  }
-
   export function submit(): void {
     if (busy) return;
-    bulkToRows();
+    // (names still in まとめて追加: the sound ones go in as rows, never lost to 保存; the flagged stay in it, said)
+    if (bulk.trim()) ({ rows, bulk } = takeBulk(rows, bulk, () => `b${++bulkN}`));
     tried = true;
     if (problem) return;
     if (goneMarked.length) asking = true;
@@ -110,35 +112,34 @@
   async function send() {
     asking = false;
     busy = true;
-    const d: CalDraft = { title: title.trim(), months, members: membersOut(), opts: optsOut(), ...(base ? { id: base.cal.id, upd: base.cal.upd } : {}) };
-    const r = await saveCal(d);
+    const was = base;
+    const r = await saveCal({ ...draft(), ...(was ? { id: was.cal.id, upd: was.cal.upd } : {}) });
+    const why = r.ok || r.error !== 'bad_request' ? undefined : r.detail;
     // (stale: busy till it's read again, else a second 保存 sends the old upd and comes back stale too)
-    if (base && !r.ok && r.error === 'bad_request' && r.detail === 'stale') {
-      await stale(base);
-      busy = false;
-      return;
+    if (was && why === 'stale') {
+      await stale(was);
+      return void (busy = false);
     }
     busy = false;
-    if (r.ok) return onsaved(r.cal, r.share);
-    if (base && r.error === 'bad_request' && r.detail === 'gone') return ongone(base.cal.id);
-    toasts.show(failText(r, t, { cap: 'cal.cap', offline: 'cal.offline', other: 'cal.saveFailed' }), 2600, { low: true });
+    if (r.ok) onsaved(r.cal, r.share);
+    else if (was && why === 'gone') ongone(was.cal.id);
+    else toasts.show(failText(r, t, { cap: 'cal.cap', offline: 'cal.offline', other: 'cal.saveFailed' }), 2600, { low: true });
   }
-  /** Someone else saved first: read it again; this form's changes kept where theirs didn't change the same thing,
+  /** Someone else saved first: read it again; this form's changes kept where theirs didn't change the same part,
    *  else the form as the calendar now is. */
   async function stale(was: Base) {
     const r = await getCal(was.cal.id);
     if (!r.ok) return void (live && toasts.show(t('cal.saveFailed'), 2600, { low: true }));
     // (the form gone: the page under still shows the calendar as it now is)
     if (!live) return onfresh(r.cal, r.marks, r.share);
-    const now: Base = { cal: r.cal, marks: r.marks };
-    const theirs = { title: r.cal.title !== was.cal.title, months: r.cal.months.join() !== was.cal.months.join(), members: !sameMembers(r.cal.members, was.cal.members), opts: JSON.stringify(r.cal.opts) !== JSON.stringify(was.cal.opts) };
-    const mine = { title: titleChanged(was), months: monthsChanged(was), members: membersChanged(was), opts: optsChanged(was) };
-    const clash = (theirs.title && mine.title) || (theirs.months && mine.months) || (theirs.members && mine.members) || (theirs.opts && mine.opts);
-    if (clash || !mine.title) title = r.cal.title;
-    if (clash || !mine.months) months = [...r.cal.months];
-    if (clash || !mine.members) rows = rowsOf(r.cal);
-    if (clash || !mine.opts) ((to = r.cal.opts.to), (fish = r.cal.opts.theme === 'fish'));
-    base = now;
+    const theirs = changes(r.cal, was.cal), mine = changes(draft(), was.cal);
+    const clash = mine.some((k) => theirs.includes(k));
+    const take = (k: Part) => clash || !mine.includes(k);
+    if (take('title')) title = r.cal.title;
+    if (take('months')) months = [...r.cal.months];
+    if (take('members')) rows = rowsOf(r.cal);
+    if (take('opts')) ((to = r.cal.opts.to), (fish = r.cal.opts.theme === 'fish'));
+    base = { cal: r.cal, marks: r.marks };
     tried = false;
     onfresh(r.cal, r.marks, r.share);
     toasts.show(t('cal.stale'), 4000);
@@ -169,7 +170,7 @@
         <span class="sec-label">{t('cal.fTo')}</span>
         <input class="input" type="text" enterkeyhint="done" maxlength={CAL_NAME_MAX} placeholder={t('cal.fToHint')} bind:value={to} data-cal-to data-sfx="none" />
       </label>
-      <p class="note" data-cal-hi><Phrases text={hi ? t('cal.toNote', { line: hi }) : t('cal.toNone')} /></p>
+      <p class="note" data-cal-hi><Phrases text={toName ? t('cal.toNote', { line: t('calboard.hi', { name: toName }) }) : t('cal.toNone')} /></p>
     </section>
     <section class="sec" aria-labelledby="cal-f-look">
       <h3 id="cal-f-look" class="sec-label">{t('cal.fLook')}</h3>

@@ -3,10 +3,10 @@
   // (`me`) bold and outlined. Not buttons: nothing to tap.
   import type { CalMember } from '#lib/contract/calendar.ts';
 
-  let { names, me = null, hook }: { names: readonly CalMember[]; me?: string | null; hook?: string } = $props();
+  let { names, me = null }: { names: readonly CalMember[]; me?: string | null } = $props();
 </script>
 
-<ul class="chips" {...hook ? { [`data-${hook}`]: '' } : {}}>{#each names as m (m.id)}<li class:me={m.id === me}>{m.name}</li>{/each}</ul>
+<ul class="chips">{#each names as m (m.id)}<li class:me={m.id === me}>{m.name}</li>{/each}</ul>
 
 <style>
   .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

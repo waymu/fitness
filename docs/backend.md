@@ -28,7 +28,7 @@ in the dump, `hike_img` in its own bundles ([runbook §6](ops/runbook.md#6-backu
 | `events` | `at`, `person`, `id`, `type`, `data` (JSON) | `event` / `events`; `id` client-generated |
 | `uploads` | `at`, `person`, `status`, `bytes`, `error` | `ingest`'s audit (never the body or key); 60 days |
 
-Side tables (never synced) include カレンダー's `cal` (`months`, `members`, `opts` JSON: the type, 予定調整 or 空き予定, and a
+Side tables (never synced) include カレンダー's `cal` (`months`, `members`, `opts` JSON: the type, 日程調整 or 空き予定, and a
 空き予定 one's theme and greeting; a row from before 2026-12-28 `{}`) and `cal_mark` (a row a member, `marks` a packed
 `CalRow`), `relay/src/calendar.ts`.
 
@@ -84,7 +84,7 @@ relay first. **The look** ([players.md](players.md), `contract/look.ts`): `look`
 | `cal_*` | カレンダー: [below](#calendar-api) | |
 | `paircode` / `pairredeem` / `finlog` | the money's ([finance](finance.md#api)): a code redeems for the member's own key; `snapshot` `kinds: 'fin'` its rows alone | |
 
-<a id="calendar-api"></a>**カレンダー** (any key): `cal_list`, `cal_get`, `cal_save` (an edit's `upd` must match and its
+<a id="calendar-api"></a>**カレンダー** (any key): `cal_list` (no marks), `cal_get`, `cal_save` (an edit's `upd` must match and its
 type stay, else `type`; a new one makes its link, a 空き予定 one its one member), `cal_del` (its links too), `cal_mark`;
 shapes and refusals in `contract/calendar.ts` and `relay/src/calendar.ts`.
 

@@ -14,7 +14,7 @@
  * - `fin_log`: the shared money's log (finance.ts dumpRows: `[seq, at, who, type, id, before, after, g]`; `g` absent
  *   before 2026-11-29);
  * - `cal`, `cal_mark`: カレンダー's calendars `[id, title, monthsJSON, membersJSON, by, at, upd, optsJSON]` (optsJSON
- *   absent before 2026-12-28: a 予定調整 one) and each member's
+ *   absent before 2026-12-28: a 日程調整 one) and each member's
  *   marks `[cal, member, marksJSON, at]` (calendar.ts dumpRows; absent before 2026-12-09).
  */
 export const DUMP_SPEC = [

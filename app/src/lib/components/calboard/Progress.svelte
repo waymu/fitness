@@ -26,7 +26,7 @@
 </div>
 
 <Sheet bind:open title={t('calboard.todo', { n: a.todo.length })} name="cal-todo">
-  <div class="todo"><NameChips names={a.todo} hook="cal-todo" /></div>
+  <div class="todo" data-cal-todo><NameChips names={a.todo} /></div>
 </Sheet>
 
 <style>

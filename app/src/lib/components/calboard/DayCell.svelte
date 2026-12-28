@@ -1,34 +1,24 @@
 <script lang="ts">
   // A day on the board (docs/calendar.md "The board"): a button, its day number top-left (土 sky, 日・祝 coral, today
   // ringed), and one thing in the middle. Results: the ○ count (◎ when everyone answered ○; a soft 0 when some
-  // answered and none can; blank when nobody answered), the cell tinted in three steps of the ○ share. Input: my mark drawn (Mark: ○ leaf, △ gold, ✕ soft ink; the shape,
-  // not the colour, tells them apart), the cell tinted by it. Two sizes a cell: 13 and 20–22. A past day a faint flat
-  // cell (no tint), its count drawn soft, still markable.
+  // answered and none can; blank when nobody answered), the cell tinted in three steps of the ○ share. Input: my mark
+  // drawn (Mark: ○ leaf, △ gold, ✕ soft ink; the shape, not the colour, tells them apart), the cell tinted by it. Two
+  // sizes a cell: 13 and 20–22. A past day a faint flat cell (no tint), its count drawn soft, still markable.
   import type { CalMark } from '#lib/contract/calendar.ts';
+  import { dayTone } from '#lib/calendar/grid.ts';
   import { allIn, tintOf, type DayTally } from '#lib/calendar/summary.ts';
   import Mark from './Mark.svelte';
 
-  interface Props {
-    date: string;
-    mode: 'input' | 'results';
-    tally: DayTally;
-    mine: CalMark | '';
-    /** 0 Monday … 6 Sunday. */
-    col: number;
-    holiday: boolean;
-    today: boolean;
-    past: boolean;
-    label: string;
-    onclick: () => void;
-  }
-  let { date, mode, tally, mine, col, holiday, today, past, label, onclick }: Props = $props();
+  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; label: string; onclick: () => void }
+  let { date, today, mode, tally, mine, label, onclick }: Props = $props();
+  const past = $derived(date < today);
   const answered = $derived(tally.o + tally.a + tally.x > 0);
   const tint = $derived(mode === 'results' && !past && tally.o ? tintOf(tally) : 0);
 </script>
 
-<button type="button" class="day" class:past class:sat={col === 5} class:red={col === 6 || holiday} data-day={date} data-tint={tint || undefined}
+<button type="button" class={['day', dayTone(date)]} class:past data-day={date} data-tint={tint || undefined}
   data-mine={mode === 'input' ? mine || 'none' : undefined} aria-label={label} data-sfx="tick" {onclick}>
-  <span class="n" class:today>{Number(date.slice(8))}</span>
+  <span class="n" class:today={date === today}>{Number(date.slice(8))}</span>
   {#if mode === 'results'}
     {#if answered}<b class="big" class:zero={!tally.o} data-count>{allIn(tally) ? '◎' : tally.o}</b>{/if}
   {:else if mine}

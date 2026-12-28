@@ -29,7 +29,7 @@
   "cal.fish": "Fish theme",
   "cal.fishNote": "Sea and fish pictures",
   "cal.gone": "This calendar was deleted",
-  "cal.lead": "Find a date with friends, or show them the days we're free. Either way, you share it with a link.",
+  "cal.lead": "Find a date with friends, or show them the days we’re free. Either way, you share it with a link.",
   "cal.link": "Link for friends",
   "cal.linkCap": "This calendar can have 2 links",
   "cal.loading": "Loading…",
@@ -63,7 +63,7 @@
   "cal.toNone": "Add a name and the link opens with “Miss you, …!”",
   "cal.toNote": "The link opens with “{line}”",
   "cal.type.avail": "Our free days",
-  "cal.type.availNote": "Shows the days we're free as ○ ✕. Friends can only look, not mark.",
+  "cal.type.availNote": "Shows the days we’re free as ○ ✕. Friends can only look, not mark.",
   "cal.type.poll": "Find a date",
   "cal.type.pollNote": "Friends each mark ○ △ ✕ to find a day that suits everyone.",
   "cal.year": "{y}"

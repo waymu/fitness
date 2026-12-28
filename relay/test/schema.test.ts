@@ -207,7 +207,7 @@ describe('the events schema is frozen (docs/decisions.md#the-events-schema-is-fr
     expect(seen.map((q) => [q, refused(q)]).filter(([, r]) => r)).toEqual([]);
   });
 
-  it('step 22 (予定調整カレンダー): the two side tables only, empty, nothing written to `events`; a record at 21 brought up', () => {
+  it('step 22 (日程調整カレンダー): the two side tables only, empty, nothing written to `events`; a record at 21 brought up', () => {
     const d = memSql();
     for (const s of SCHEMA) d.sql.exec(s);
     for (let i = 0; i < 21; i++) MIGRATIONS[i](d.sql);
@@ -219,7 +219,7 @@ describe('the events schema is frozen (docs/decisions.md#the-events-schema-is-fr
     expect(store.schemaV()).toBe(23);
   });
 
-  it('step 23 (a calendar’s options): one column on `cal`, its rows untouched and read as 予定調整; once (run again, nothing)', () => {
+  it('step 23 (a calendar’s options): one column on `cal`, its rows untouched and read as 日程調整; once (run again, nothing)', () => {
     const d = memSql();
     for (const s of SCHEMA) d.sql.exec(s);
     for (let i = 0; i < 22; i++) MIGRATIONS[i](d.sql);

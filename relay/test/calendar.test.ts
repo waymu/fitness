@@ -1,8 +1,8 @@
-// 予定調整カレンダー on the relay (src/calendar.ts, share.ts ShareCore.mark and shareMarkRoute; docs/sharing.md): the
-// members' actions (save: a new calendar and its link, an edit's `upd`, renames, removals, months pruned, the link
-// extended; list, get, delete with its links; the 30 cap; the guest), the keyed cal_mark (none of the friends'
-// budgets; its refusals /api Fails), the friends' `POST /share/mark` (the route's refusals before the record, the
-// record's limits in order, `stale`, idempotent cells, the reply), the backup's rows.
+// カレンダー on the relay (src/calendar.ts, share.ts ShareCore.mark and shareMarkRoute; docs/sharing.md): the members'
+// actions (save: a new calendar and its link, an edit's `upd`, renames, removals, months pruned, the link extended;
+// list, get, delete with its links; the 30 cap; the guest), the keyed cal_mark (none of the friends' budgets; its
+// refusals /api Fails), the friends' `POST /share/mark` (the route's refusals before the record, the record's limits in
+// order, `stale`, idempotent cells, the reply), the backup's rows (7 columns, `{}` options), 空き予定 (`avail`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreCore } from '../src/store.ts';
 import { shareMarkRoute, SHARE_MARKS_PER_MINUTE, type ShareMarkIn, type ShareMarkOut } from '../src/share.ts';
@@ -111,14 +111,15 @@ describe('cal_save, cal_list, cal_get, cal_del', () => {
     expect(e2.share.exp).toBe(new Date(now + 90 * DAY).toISOString());
   });
 
-  it('list: the newest upd first, the marking members counted, the newest live link (none when off); the guest makes, edits, deletes', () => {
+  it('list: the newest upd first, the newest live link (none when off), no marks; the guest makes, edits, deletes', () => {
     const a = made();
     now += 1000;
     const b = made(KEY_C, { title: 'BBQ' });
     expect(b.cal.by).toBe('G');
     mark(a.cal.id, a.cal.members[0].id, [['2026-12-24', 'o']]);
-    let l = api(KEY_B, 'cal_list').cals as (CalDef & { n: number; share: ShareRow | null })[];
-    expect(l.map((c) => [c.title, c.n, c.share?.id])).toEqual([['BBQ', 0, b.share.id], ['忘年会', 1, a.share.id]]);
+    let l = api(KEY_B, 'cal_list').cals as (CalDef & { share: ShareRow | null })[];
+    expect(l.map((c) => [c.title, c.share?.id])).toEqual([['BBQ', b.share.id], ['忘年会', a.share.id]]);
+    expect(l[0]).not.toHaveProperty('n');
     // a second link is the newest; one turned off isn't live
     now += 1000;
     const second = api(KEY_A, 'share_make', { kind: 'calendar', ref: a.cal.id, days: 30 }).row as ShareRow;
@@ -342,7 +343,7 @@ describe('the backup’s rows', () => {
     expect(fresh.cal.dumpRows()).toEqual(d);
   });
 
-  it('a dump from before the options (7 columns) loads as 予定調整; a 空き予定 one with its one member, one with none or two skipped', () => {
+  it('a dump from before the options (7 columns) loads as 日程調整; a 空き予定 one with its one member, one with none, two or a null skipped', () => {
     const { cal } = made();
     const { cal: av } = made(KEY_A, { title: '空き', opts: AVAIL });
     mark(av.id, av.members[0].id, [['2026-12-24', 'o']]);
@@ -352,13 +353,12 @@ describe('the backup’s rows', () => {
     const avRow = d.cal.find((r) => r[0] === av.id)!;
     const none = [['2'.repeat(16), ...avRow.slice(1, 3), '[]', ...avRow.slice(4)]];
     const two = [['3'.repeat(16), ...avRow.slice(1, 3), JSON.stringify([...av.members, { id: 'abcdef01', name: 'x' }]), ...avRow.slice(4)]];
-    expect(fresh.load({ rows: { cal: [...old, avRow, ...none, ...two], cal_mark: d.cal_mark } })).toMatchObject({ ok: true, cal: 2, cal_mark: 1, skipped: 2 });
+    const nul = [['4'.repeat(16), ...avRow.slice(1, 3), '[null]', ...avRow.slice(4)]];
+    expect(fresh.load({ rows: { cal: [...old, avRow, ...none, ...two, ...nul], cal_mark: d.cal_mark } })).toMatchObject({ ok: true, cal: 2, cal_mark: 1, skipped: 3 });
     expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: cal.id }, 0)).toMatchObject({ ok: true, cal: { opts: POLL } });
     expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: av.id }, 0)).toMatchObject({ ok: true, cal: { opts: AVAIL, members: av.members }, marks: { [av.members[0].id]: { '2026-12': row('', 23) + 'o' + row('', 7) } } });
   });
-});
 
-describe('the backup’s rows of a calendar from before the options', () => {
   it('a row still `{}` (made before 2026-12-28, never edited) dumps its options whole and loads back with its marks; options that aren’t an object skip the row', () => {
     const { cal } = made();
     mark(cal.id, cal.members[0].id, [['2026-12-01', 'o']]);
@@ -383,7 +383,7 @@ describe('空き予定 (`avail`): one row, ours; its link only shows it', () => 
     expect(cal.members).toHaveLength(1);
     expect(cal.members[0].id).toMatch(/^[0-9a-f]{8}$/);
     expect(share).toMatchObject({ kind: 'calendar', ref: cal.id, name: '忘年会' });
-    expect(api(KEY_A, 'cal_list').cals[0]).toMatchObject({ id: cal.id, opts: AVAIL, n: 0 });
+    expect(api(KEY_A, 'cal_list').cals[0]).toMatchObject({ id: cal.id, opts: AVAIL });
     // (no members needed at all; a poll one's options are the defaults whatever was sent with them)
     expect(made(KEY_A, { opts: { type: 'avail' }, members: undefined }).cal.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
     expect(made(KEY_A, { opts: { type: 'poll', theme: 'fish', to: 'x' } }).cal.opts).toEqual(POLL);

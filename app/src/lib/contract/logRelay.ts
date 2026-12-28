@@ -82,10 +82,10 @@ const RELAY_EVENTS = {
   // visitor's counted read (`POST /share`; bots, repeats, gone and busy reads say nothing); never the token, the id, an
   // IP or a hash; a 削除 carries no kind (the link's gone), 全部削除 how many went (n)
   share: { src: 'r', f: { op: ['make', 'set', 'del', 'clear', 'read'], kind: ['trips', 'trails', 'calendar', 'other'], ok: 'b', why: ['bad', 'cap', 'live', 'counted'], n: 'n', ms: 'n' } },
-  // 予定調整カレンダー (relay/src/calendar.ts): a calendar made, edited or deleted over `/api`, its outcome
-  // and a refusal's why (cap: past 30 calendars; stale: edited since the editor read it; gone; bad); never a title or
-  // a name. The marks say nothing (the req line has the keyed ones; the friends' are unlogged)
-  cal: { src: 'r', f: { op: ['make', 'edit', 'del'], ok: 'b', why: ['bad', 'cap', 'stale', 'gone'] } },
+  // カレンダー (relay/src/calendar.ts): a calendar made, edited or deleted over `/api`, its outcome and a refusal's why
+  // (cap: past 30 calendars; stale: edited since the editor read it; gone; type: an edit changing its type; bad); never
+  // a title or a name. The marks say nothing (the req line has the keyed ones; the friends' are unlogged)
+  cal: { src: 'r', f: { op: ['make', 'edit', 'del'], ok: 'b', why: ['bad', 'cap', 'stale', 'gone', 'type'] } },
   // `POST /grade` (relay/src/gradeRoute.ts): the sentence's length (inC), the time, the outcome, the verdict and who
   // gave it (the wasei list or the AI), never the sentence or the answer; hedged: a second identical call started
   // (no answer in 2.5 s), won: which call answered first

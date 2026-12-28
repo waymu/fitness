@@ -33,7 +33,7 @@ to Pages, never in a Referer.
   `[date, 'o' | 'a' | 'x' | '']`, `calCellsOf`) applied cell by cell (last writer wins a cell; idempotent) → the whole
   `CalData` (a write is a refresh); 200 `stale` (the member or a date gone: nothing applied); 200 gone (also a body
   without a token-shaped `t`); 400 `bad` (never retried); 200 `bad` on a 空き予定 calendar (nothing applied); busy.
-  Anyone with a 予定調整 link marks as any listed name. Never a visit; unlogged.
+  Anyone with a 日程調整 link marks as any listed name. Never a visit; unlogged.
 - **`GET /share/p/<token>/<key>/<n>?s=th|full`** (`sharePicPath`): the thumb or the picture from `hike_img`, only while
   the share is live and the photo is in its snapshot (else 404); `private, max-age=86400`. Never a visit.
 - All three answer only `SHARE_ORIGINS` (`https://umeway.github.io`, localhost, an `<img>` without an Origin), never

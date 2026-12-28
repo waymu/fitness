@@ -230,7 +230,7 @@ const SEAS: readonly (readonly [string, string, string, string])[] = [
 ];
 /** A month's sea as the page's custom properties (`--sea-top`, `--sea-bottom`, `--grid-line`, `--head-bg`). */
 export function seaVars(month: string): string {
-  const [top, foot, grid, head] = SEAS[(+month.slice(5, 7) - 1 + 12) % 12];
+  const [top, foot, grid, head] = SEAS[+month.slice(5, 7) - 1];
   return `--sea-top:${top};--sea-bottom:${foot};--grid-line:${grid};--head-bg:${head}`;
 }
 

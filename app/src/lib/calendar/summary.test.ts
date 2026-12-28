@@ -1,8 +1,9 @@
 // The board's tallies (calendar/summary.ts): a day's counts and ◎, the tint, 候補日 across the months from today, who
-// has answered, the short date.
+// has answered, a day's name, a month's holidays.
 import { describe, expect, it } from 'vitest';
+import '#lib/i18n/calboard.ts';
 import { calDates, type CalData } from '#lib/contract/calendar.ts';
-import { allIn, answered, bestDays, dayTally, rowMarked, tintOf } from './summary.ts';
+import { allIn, answered, bestDays, dayName, dayTally, monthHolidays, rowMarked, tintOf } from './summary.ts';
 
 const ids = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'];
 const data = (marks: CalData['marks']): CalData => ({
@@ -41,5 +42,11 @@ describe('summary', () => {
     expect([rowMarked(d.marks.cccccccc), rowMarked(d.marks.aaaaaaaa), rowMarked(undefined)]).toEqual([true, false, false]);
     const a = answered(d);
     expect([a.done.map((m) => m.name), a.todo.map((m) => m.name)]).toEqual([['n2'], ['n0', 'n1', 'n3']]);
+  });
+  it('a day’s name, （今日） today; a month’s holidays as listed', () => {
+    expect(dayName('2027-01-11')).toBe('1月11日（月）成人の日');
+    expect(dayName('2027-01-12', '2027-01-12')).toBe('1月12日（火）（今日）');
+    expect(monthHolidays('2027-01')).toBe('1/1 元日 · 1/11 成人の日');
+    expect(monthHolidays('2027-06')).toBe('');
   });
 });

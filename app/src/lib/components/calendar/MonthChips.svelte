@@ -1,7 +1,8 @@
 <script lang="ts">
   // The form's months (月（6か月まで）): a chip a month, six to a row under a heading a year (this year's and next's; a
-  // past month only when it's already chosen), each a toggle (aria-pressed, 44px). A seventh pick takes nothing and says
-  // so under the chips.
+  // past month only when it's chosen, or was when the form opened), each a toggle (aria-pressed, 44px). A seventh pick
+  // takes nothing and says so under the chips.
+  import { untrack } from 'svelte';
   import { CAL_MONTHS_MAX } from '#lib/contract/calendar.ts';
   import { t } from '#lib/i18n/index.ts';
   import { monthName } from '#lib/i18n/month.ts';
@@ -11,11 +12,13 @@
   let { value = $bindable(), thisMonth }: { value: string[]; thisMonth: string } = $props();
 
   const pad = (n: number) => String(n).padStart(2, '0');
+  /** (a past month unpicked stays in sight: tapped again, it's back) */
+  const opened = untrack(() => [...value]);
   /** The years shown and their months: this year from this month on, next year whole; a chosen month of any other
    *  time where it falls. */
   const years = $derived.by(() => {
     const y0 = Number(thisMonth.slice(0, 4));
-    const all = new Set([...[0, 1].flatMap((d) => Array.from({ length: 12 }, (_, i) => `${y0 + d}-${pad(i + 1)}`)).filter((m) => m >= thisMonth), ...value]);
+    const all = new Set([...[0, 1].flatMap((d) => Array.from({ length: 12 }, (_, i) => `${y0 + d}-${pad(i + 1)}`)).filter((m) => m >= thisMonth), ...opened, ...value]);
     const by = new Map<string, string[]>();
     for (const m of [...all].sort()) by.set(m.slice(0, 4), [...(by.get(m.slice(0, 4)) ?? []), m]);
     return [...by];

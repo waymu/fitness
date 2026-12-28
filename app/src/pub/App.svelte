@@ -4,7 +4,7 @@
   // isn't a visit; the token never stored), drawn by its kind: `trips`, the app's trips pages (trips/TripsShare: the
   // list, each trip's guide from the bundle with the snapshot's 持ち物 and notes); `trails`, トレイル's own screens on the
   // share's read-only source (components/hiking/Trails.svelte, shareSource.ts: リスト · 地図, a trail's view); `calendar`,
-  // the 予定調整 board friends mark on (calendar/CalendarShare: docs/calendar.md "The viewer"), or a 空き予定 one's, only
+  // the 日程調整 board friends mark on (calendar/CalendarShare: docs/calendar.md "The viewer"), or a 空き予定 one's, only
   // seen (calendar/AvailShare, its fish theme's scene loaded with it: docs/calendar.md "空き予定"). Its
   // states, one paper card each: expired (with the date), unusable (no token, a turned-off link and an unknown one
   // alike: no oracle), busy, offline (もう一度). 日本 | EN (LangSwitch) in every screen's title bar, its trailing control

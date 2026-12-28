@@ -142,7 +142,7 @@ export class StoreCore {
   readonly dumper: StoreDump;
   /** 共有リンク (share.ts): the members' actions, the visitor's read, the sweep. */
   readonly share: ShareCore;
-  /** 予定調整カレンダー (calendar.ts): the members' actions, a calendar's data and marks. */
+  /** カレンダー (calendar.ts): the members' actions, a calendar's data and marks. */
   readonly cal: CalCore;
   /** 行きたい場所 (places.ts): the list's rows, the ticks' writes, `GET /places`. */
   readonly places: PlacesCore;

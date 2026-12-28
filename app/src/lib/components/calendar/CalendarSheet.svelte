@@ -1,8 +1,8 @@
 <script lang="ts">
-  // カレンダー's sheet, the menu tile's page (docs/calendar.md; its board: "The board"): three levels, the list
-  // (CalendarList), a calendar (LinkCard over calboard/Board, a 空き予定 one's over calboard/AvailBoard marking our row;
-  // ⋯ 編集 · 削除, 削除 asked first: it takes everyone's marks) and the form (CalendarForm). Online only (the relay's
-  // actions, never queued); read again at each opening.
+  // カレンダー's sheet, the menu tile's page (docs/calendar.md): three levels, the list (CalendarList), a calendar
+  // (LinkCard over calboard/Board, a 空き予定 one's over calboard/AvailBoard marking our row; ⋯ 編集 · 削除, 削除 asked
+  // first: it takes everyone's marks) and the form (CalendarForm). Online only (the relay's actions, never queued);
+  // read again at each opening.
   import { untrack } from 'svelte';
   import '#lib/i18n/calendar.ts';
   import { calDataOf, calShareDays, type CalDef, type CalMarks } from '#lib/contract/calendar.ts';
@@ -12,7 +12,7 @@
   import { availMember } from '#lib/calendar/avail.ts';
   import FullTitle from '../calboard/FullTitle.svelte';
   import { appIO, calStore } from './appIO.ts';
-  import { shareState, type ShareRow } from '#lib/contract/share.ts';
+  import type { ShareRow } from '#lib/contract/share.ts';
   import { localDateAt } from '#lib/time/dates.ts';
   import { t } from '#lib/i18n/index.ts';
   import { toasts } from '#lib/ui-state/toast.svelte.ts';
@@ -30,7 +30,7 @@
   import CalendarList from './CalendarList.svelte';
   import CalendarForm from './CalendarForm.svelte';
   import LinkCard from './LinkCard.svelte';
-  import { delCal, getCal, listCals, type CalListed } from './api.ts';
+  import { delCal, getCal, listCals, liveOf, type CalListed } from './api.ts';
   import { failText, makeShare } from '../shares/api.ts';
 
   let { open = $bindable() }: { open: boolean } = $props();
@@ -39,16 +39,19 @@
   const thisMonth = $derived(localDateAt(now).slice(0, 7));
 
   type Level = { k: 'cal'; id: string } | { k: 'form'; id: string | null };
+  /** A read that failed (null: none; what's there shown, else 読み込み中…). */
+  type Failed = 'offline' | 'failed' | null;
+  const failedOf = (r: { error: string }): Failed => (r.error === 'offline' ? 'offline' : 'failed');
   let sheet: { guard(run: () => void): void; close(): void } | undefined = $state();
   let form: { submit(): void; dirty(): boolean } | undefined = $state();
   let body: HTMLElement | undefined = $state();
   let root: HTMLElement | undefined = $state();
 
   let cals = $state.raw<CalListed[] | null>(null);
-  let status = $state<'loading' | 'ok' | 'offline' | 'failed'>('loading');
+  let listFailed = $state<Failed>(null);
   /** The calendar open (its level's): as `cal_get` read it, its link the newest live one. */
   let shown = $state.raw<{ cal: CalDef; marks: CalMarks; share: ShareRow | null } | null>(null);
-  let shownStatus = $state<'loading' | 'ok' | 'offline' | 'failed'>('loading');
+  let shownFailed = $state<Failed>(null);
 
   const titleOf = (id: string | null) => (id && (shown?.cal.id === id ? shown.cal.title : cals?.find((c) => c.id === id)?.title)) || '';
   const levels: NavLevels<Level> = new NavLevels<Level>({
@@ -61,13 +64,11 @@
   const top = $derived(levels.top);
 
   async function load() {
-    status = 'loading';
-    if (!online.current) return void (status = 'offline');
+    listFailed = null;
+    if (!online.current) return void (listFailed = 'offline');
     const r = await listCals();
-    if (r.ok) {
-      cals = r.cals;
-      status = 'ok';
-    } else status = r.error === 'offline' ? 'offline' : 'failed';
+    if (r.ok) cals = r.cals;
+    else listFailed = failedOf(r);
   }
   /** The open calendar's board (its marks saved as they're tapped: lib/calendar/sync.svelte.ts), one a calendar. */
   let sync = $state.raw<CalSync | null>(null);
@@ -98,42 +99,39 @@
   $effect(() => () => untrack(stop));
 
   async function read(id: string) {
-    shownStatus = 'loading';
-    if (!online.current) return void (shownStatus = 'offline');
+    shownFailed = null;
+    if (!online.current) return void (shownFailed = 'offline');
     const r = await getCal(id);
     // (‹ before it landed, or another calendar opened since: not this one's page any more)
     if (top?.k !== 'cal' || top.id !== id) return;
     if (r.ok) {
       shown = { cal: r.cal, marks: r.marks, share: r.share };
-      shownStatus = 'ok';
       board();
     } else if (r.error === 'bad_request' && r.detail === 'gone') gone(id);
-    else shownStatus = r.error === 'offline' ? 'offline' : 'failed';
+    else shownFailed = failedOf(r);
   }
   // Each opening: the list read again, at the list's level.
   $effect(() => {
     if (open) untrack(() => (levels.reset(), (shown = null), void load()));
   });
 
-  /** A calendar deleted meanwhile (another phone's 削除): out of the list, back to it, said. */
-  function gone(id: string) {
-    cals = (cals ?? []).filter((c) => c.id !== id);
-    if (!showing(id)) return;
-    forget(id);
-    shown = null;
-    levels.backTo(0);
-    toasts.show(t('cal.gone'), 2600, { low: true });
-  }
-  /** A calendar gone: its board stopped (when it's the one open), its kept name and unsent marks dropped from this phone. */
-  function forget(id: string) {
+  /** A calendar gone (削除, here or on another phone): its board stopped, its kept name and unsent marks dropped from
+   *  this phone, out of the list; its page or form left for the list. True when it was the one shown. */
+  function drop(id: string): boolean {
     if (sync?.data.id === id) stop();
     calStore(id).clear();
+    cals = (cals ?? []).filter((c) => c.id !== id);
+    if (shown?.cal.id === id) shown = null;
+    if (!showing(id)) return false;
+    levels.backTo(0);
+    return true;
   }
+  /** Deleted meanwhile (another phone's 削除: found opening it, saving its form, or by its board): said if shown. */
+  const gone = (id: string) => void (drop(id) && toasts.show(t('cal.gone'), 2600, { low: true }));
   /** The list's row of a calendar as it now is (a new one first). */
   function put(cal: CalDef, share: ShareRow | null) {
-    const was = cals?.find((c) => c.id === cal.id);
-    const row: CalListed = { ...cal, n: was?.n ?? 0, share };
-    cals = was ? (cals ?? []).map((c) => (c.id === cal.id ? row : c)) : [row, ...(cals ?? [])];
+    const row: CalListed = { ...cal, share };
+    cals = cals?.some((c) => c.id === cal.id) ? cals.map((c) => (c.id === cal.id ? row : c)) : [row, ...(cals ?? [])];
   }
   function openCal(id: string) {
     if (shown?.cal.id !== id) shown = null;
@@ -142,20 +140,24 @@
   }
   const newCal = () => levels.go({ k: 'form', id: null }, cals?.length ? '[data-cal-add]' : '[data-cal-new]');
   function saved(cal: CalDef, share: ShareRow | null) {
-    const fresh = !shown || shown.cal.id !== cal.id;
-    shown = { cal, marks: fresh ? {} : (shown?.marks ?? {}), share: share ?? shown?.share ?? null };
-    shownStatus = 'ok';
-    put(cal, shown.share);
-    // (a new one: its page in the form's place, ‹ back to the list; an edit: back to its page)
-    if (top?.k === 'form' && top.id === null) levels.swap({ k: 'cal', id: cal.id });
-    else levels.backTo(levels.depth - 1);
+    const edited = shown?.cal.id === cal.id ? shown : null;
+    shown = { cal, marks: edited?.marks ?? {}, share };
+    shownFailed = null;
+    put(cal, share);
+    // (a new one: its page in the form's place, ‹ back to the list; an edit: back to its page; the form left while it
+    // saved: no move)
+    if (top?.k === 'form' && edited) levels.backTo(levels.depth - 1);
+    else if (top?.k === 'form') levels.swap({ k: 'cal', id: cal.id });
+    if (!showing(cal.id)) return;
     // (a new one's board from what the save answered; an edit's page read again, its board with it)
-    if (fresh) board();
-    else void read(cal.id);
+    if (edited) void read(cal.id);
+    else board();
   }
+  /** The calendar read again after a stale save (the form's): the page under it, and its board, as it now is. */
   function refreshed(cal: CalDef, marks: CalMarks, share: ShareRow | null) {
     shown = { cal, marks, share };
     put(cal, share);
+    if (sync?.data.id === cal.id) board();
   }
 
   let linkBusy = $state(false);
@@ -170,7 +172,6 @@
     if (shown?.cal.id === s.cal.id) shown = { ...shown, share: r.row };
     put(s.cal, r.row);
   }
-  const liveShare = $derived(shown?.share && shareState(shown.share, now) === 'live' ? shown.share : null);
 
   // ---- ⋯ 編集 · 削除, and 削除's ask
   let actsOpen = $state(false);
@@ -186,16 +187,19 @@
     if (!s) return;
     const r = await delCal(s.cal.id);
     if (!r.ok) return void toasts.show(t(r.error === 'offline' ? 'cal.delOffline' : 'cal.delFailed'), 2600, { low: true });
-    forget(s.cal.id);
-    cals = (cals ?? []).filter((c) => c.id !== s.cal.id);
-    // (another calendar opened meanwhile: that one stays shown)
-    if (shown?.cal.id === s.cal.id) shown = null;
-    if (showing(s.cal.id)) levels.backTo(0);
+    drop(s.cal.id);
     toasts.show(t('cal.deleted'), 2600, { low: true });
   }
 
   const close = () => (sheet ? sheet.close() : (open = false));
 </script>
+
+<!-- a read failed (もう一度 reads again), else on its way -->
+{#snippet wait(failed: Failed, retry: () => void)}
+  {#if failed === 'offline'}<LoadError offline onretry={retry} data-cal-offline />
+  {:else if failed}<LoadError onretry={retry} data-cal-failed />
+  {:else}<p class="none" aria-busy="true"><Phrases text={t('cal.loading')} /></p>{/if}
+{/snippet}
 
 {#snippet tools()}
   {#if !top && cals?.length}
@@ -215,27 +219,19 @@
         {#key levels.key}
           <div class="lvl" in:levelMotion={levels} out:levelMotion={levels}>
             {#if top?.k === 'form'}
-              <CalendarForm bind:this={form} base={top.id && shown ? { cal: shown.cal, marks: shown.marks } : null} {thisMonth} onsaved={saved} onfresh={refreshed} ongone={gone} />
+              <CalendarForm bind:this={form} base={top.id ? shown : null} {thisMonth} onsaved={saved} onfresh={refreshed} ongone={gone} />
             {:else if top?.k === 'cal'}
-              {#if shownStatus === 'offline'}
-                <LoadError offline onretry={() => void read(top.id)} data-cal-offline />
-              {:else if shownStatus === 'failed'}
-                <LoadError onretry={() => void read(top.id)} data-cal-failed />
-              {:else if shown}
+              {#if shown && !shownFailed}
                 <FullTitle title={shown.cal.title} {root} />
-                {#if avail || sync?.mode !== 'input'}<LinkCard share={liveShare} title={shown.cal.title} busy={linkBusy} onmake={() => void makeLink()} />{/if}
+                {#if avail || sync?.mode !== 'input'}<LinkCard share={liveOf(shown.share, now)} title={shown.cal.title} busy={linkBusy} onmake={() => void makeLink()} />{/if}
                 {#if sync}{#if avail}<AvailBoard {sync} edit />{:else}<Board {sync} />{/if}{/if}
               {:else}
-                <p class="none" aria-busy="true"><Phrases text={t('cal.loading')} /></p>
+                {@render wait(shownFailed, () => void read(top.id))}
               {/if}
-            {:else if status === 'offline'}
-              <LoadError offline onretry={() => void load()} data-cal-offline />
-            {:else if status === 'failed'}
-              <LoadError onretry={() => void load()} data-cal-failed />
-            {:else if cals}
+            {:else if cals && !listFailed}
               <CalendarList {cals} {now} onopen={openCal} onnew={newCal} />
             {:else}
-              <p class="none" aria-busy="true"><Phrases text={t('cal.loading')} /></p>
+              {@render wait(listFailed, () => void load())}
             {/if}
           </div>
         {/key}

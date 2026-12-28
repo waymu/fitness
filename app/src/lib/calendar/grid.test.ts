@@ -1,6 +1,6 @@
 // The board's month grid (calendar/grid.ts): Monday first, the other months' days blank; the opening month.
 import { describe, expect, it } from 'vitest';
-import { calWeeks, dayCol, firstMonth, shownMonth } from './grid.ts';
+import { calWeeks, dayCol, dayTone, firstMonth, shownMonth } from './grid.ts';
 
 describe('calWeeks', () => {
   it('starts each week on Monday, the days of the months around blank', () => {
@@ -17,6 +17,9 @@ describe('calWeeks', () => {
   });
   it('a date’s column, Monday 0', () => {
     expect([dayCol('2027-01-04'), dayCol('2027-01-09'), dayCol('2027-01-10')]).toEqual([0, 5, 6]);
+  });
+  it('a date’s colour: Saturday sat, Sunday and a holiday red (a Saturday holiday too)', () => {
+    expect(['2027-01-04', '2027-01-09', '2027-01-10', '2027-01-11', '2028-01-01', '2027-02-11'].map(dayTone)).toEqual(['', 'sat', 'red', 'red', 'red', 'red']);
   });
 });
 

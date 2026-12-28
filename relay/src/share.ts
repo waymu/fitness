@@ -90,7 +90,8 @@ export type SharePicOut = { status: 200; type: string; bytes: Uint8Array } | { s
 /** A friend's mark batch as the Worker hands it on (shareMarkRoute: its shape checked): the token, the member, the
  *  cells, and the IP for the visitor's limit only (never kept). */
 export interface ShareMarkIn { t: string; m: string; c: CalCell[]; ip: string }
-/** Its answer: 200 ok, stale or gone; 429 or 503 busy (`spent`: the friends' day's budget is used up). */
+/** Its answer: 200 ok, stale, gone or bad (a 空き予定 calendar's); 429 or 503 busy (`spent`: the friends' day's budget
+ *  is used up). */
 export interface ShareMarkOut { status: number; reply: CalMarkReply; spent?: true }
 
 /** The read's answer to an unknown token, a turned-off link and a malformed body alike (CAL_GONE's bytes, the marks'
@@ -514,7 +515,7 @@ export class ShareCore {
    *  minute (429), the calendars' writes a day (CAL_MARK_DAY_MAX, 503; `share.budget` `what: 'mark'` once at its
    *  reach), the write guard (`shed`, 503); then the friends' day (503 `spent`), the token (gone `off`: unknown, off or
    *  another kind; gone `expired`), the link's day (503), then the calendar's own answer (CalCore.apply: ok with the
-   *  whole calendar, `stale`, or gone `off` for a link left dangling). Never a visit; unlogged. */
+   *  whole calendar, `stale`, `bad` on a 空き予定 one, or gone `off` for a link left dangling). Never a visit; unlogged. */
   async mark(i: ShareMarkIn, shed: boolean): Promise<ShareMarkOut> {
     const now = this.io.now();
     const vk = await hash8(this.daySalt(now), ipNet(i.ip));
@@ -725,7 +726,7 @@ export async function shareRoute(req: Request, allowed: string, read: (i: ShareR
 
 /** `POST /share/mark` (no key; text/plain JSON `{t, m, c}`): friendJson's refusals; a body over CAL_MARK_BODY_MAX
  *  characters, a bad member or bad cells (isCalMemberId, calCellsOf) `bad` (400), with no request to the record. Else
- *  the record's answer (`mark`: 200 ok, stale or gone; 429/503 busy). */
+ *  the record's answer (`mark`: 200 ok, stale, gone or bad; 429/503 busy). */
 export async function shareMarkRoute(req: Request, allowed: string, mark: (i: ShareMarkIn) => Promise<ShareMarkOut>, gate?: Gate, stop?: ShareStop): Promise<Response> {
   const f = await friendJson(req, allowed, CAL_MARK_BODY_MAX, gate, stop);
   if (f instanceof Response) return f;

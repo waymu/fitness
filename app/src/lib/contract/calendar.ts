@@ -1,4 +1,4 @@
-// カレンダー (docs/calendar.md): a calendar of chosen months, of one of two types (CalOpts): 予定調整 (`poll`), the names we
+// カレンダー (docs/calendar.md): a calendar of chosen months, of one of two types (CalOpts): 日程調整 (`poll`), the names we
 // set, each name's ○/△/✕ a day, friends marking through its share link (contract/share.ts kind `calendar`, `POST
 // /share/mark`); 空き予定 (`avail`), one row, ours, ○/✕ a day, friends only seeing it. Shared by the relay
 // (relay/src/calendar.ts: the `cal` and `cal_mark` tables, the `cal_*` actions, the friends' writes) and the app (the
@@ -11,12 +11,12 @@ import { SHARE_PRESETS, type SharePreset } from './share.ts';
 import { cleanLine } from './text.ts';
 import { DAY_MS, ZONE_OFFSET_MS, daysInMonth } from './tokyo.ts';
 
-/** A day's mark: ○ 参加できる · △ 未定 · ✕ 参加できない. */
+/** A day's mark: ○ 参加できる · △ 未定 · ✕ 参加できない (空き予定: ○ 空いてる · ✕ 予定あり). */
 export type CalMark = 'o' | 'a' | 'x';
 /** A name we set; `id` (8 hex) stays across renames. @public (relay/src/calendar.ts, the app) */
 export interface CalMember { id: string; name: string }
-/** A calendar's type: `poll` (予定調整: the names we set each mark ○ · △ · ✕, friends through its link) or `avail` (空き予定:
- *  one row, ours, ○ · ✕, marked in the app only; its link only shows it: the relay refuses a friend's mark). */
+/** A calendar's type (the header's): `poll` 日程調整 or `avail` 空き予定 (marked in the app only: the relay refuses a
+ *  friend's mark). */
 export type CalType = 'poll' | 'avail';
 /** How friends see an `avail` calendar: the app's look or the fish one (pub/calendar). */
 type CalTheme = 'plain' | 'fish';
@@ -50,7 +50,7 @@ export const CAL_MARK_PATH = '/share/mark';
 /** A reply of a mark write (`POST /share/mark`, `cal_mark`): the whole calendar (the write doubles as a refresh); gone
  *  (`off`: an unknown, turned-off or other-kind token, or a body whose token isn't token-shaped; `expired`); busy (a
  *  limit, a budget, shed: retry later); stale (well-formed, but the member or a date is no longer in the calendar); bad
- *  (malformed: shape, size, JSON; dropped, never retried). */
+ *  (malformed: shape, size, JSON; or a friend's on a 空き予定 calendar; dropped, never retried). */
 export type CalMarkReply =
   | { ok: true; data: CalData }
   | { ok: false; error: 'gone'; why: 'off' | 'expired' }
@@ -118,31 +118,27 @@ export const calNameKey = (name: string): string => name.normalize('NFKC').toLow
  *  rule and the form's (its checks and what it sends: components/calendar). @public (components/calendar) */
 export const calName = (v: string): string => cleanLine(v, Infinity);
 
-/** A text as kept (calName), '' when it isn't one or is past `max` characters. */
-const textOf = (v: unknown, max: number): string => {
-  if (typeof v !== 'string' || v.length > max * 8) return '';
+/** A text as kept (calName), null when it isn't one or is past `max` characters. */
+const textIn = (v: unknown, max: number): string | null => {
+  if (typeof v !== 'string' || v.length > max * 8) return null;
   const s = calName(v);
-  return [...s].length <= max ? s : '';
+  return [...s].length <= max ? s : null;
 };
+const textOf = (v: unknown, max: number): string => textIn(v, max) ?? '';
 
 const POLL: Readonly<CalOpts> = Object.freeze({ type: 'poll', theme: 'plain', to: '' });
 /** A calendar's options as read (a stored row's, a snapshot's, a reply's): an `avail` one's theme (else plain) and
  *  greeting's name (calName; past CAL_NAME_MAX, none); anything else a `poll` one's defaults. */
 export function calOptsOf(x: unknown): CalOpts {
-  if (!isRec(x) || x.type !== 'avail') return { ...POLL };
-  return { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to: textOf(x.to, CAL_NAME_MAX) };
+  return isRec(x) && x.type === 'avail' ? { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to: textOf(x.to, CAL_NAME_MAX) } : { ...POLL };
 }
-/** A draft's options, or its problem (`opts`: not an object, an unknown type or theme; `to`: a name past CAL_NAME_MAX
- *  or not text). None given: a `poll` calendar's. */
+/** A draft's options (calOptsOf, once sound), or its problem (`opts`: not an object, an unknown type or an `avail`
+ *  one's unknown theme; `to`: a name past CAL_NAME_MAX or not text). None given, or `poll`: a `poll` calendar's. */
 function draftOpts(x: unknown): CalOpts | { problem: string } {
-  if (x === undefined) return { ...POLL };
-  if (!isRec(x) || (x.type !== 'poll' && x.type !== 'avail')) return { problem: 'opts' };
-  if (x.type === 'poll') return { ...POLL };
-  if (x.theme !== undefined && x.theme !== 'plain' && x.theme !== 'fish') return { problem: 'opts' };
-  if (x.to !== undefined && (typeof x.to !== 'string' || x.to.length > CAL_NAME_MAX * 8)) return { problem: 'to' };
-  const to = x.to === undefined ? '' : calName(x.to);
-  if ([...to].length > CAL_NAME_MAX) return { problem: 'to' };
-  return { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to };
+  if (x === undefined || (isRec(x) && x.type === 'poll')) return { ...POLL };
+  if (!isRec(x) || x.type !== 'avail' || (x.theme !== undefined && x.theme !== 'plain' && x.theme !== 'fish')) return { problem: 'opts' };
+  if (x.to !== undefined && textIn(x.to, CAL_NAME_MAX) === null) return { problem: 'to' };
+  return calOptsOf(x);
 }
 
 /** A calendar's settings as `cal_save` takes them (its `id`, `upd` the relay's), or the first problem: `title` (none,
@@ -156,9 +152,9 @@ export function calDraftOf(body: unknown): { title: string; months: string[]; me
   if (!title) return { problem: 'title' };
   const ms = b.months;
   if (!Array.isArray(ms) || ms.length < 1 || ms.length > CAL_MONTHS_MAX || !ms.every(isCalMonth) || new Set(ms).size !== ms.length) return { problem: 'months' };
-  const opts = draftOpts(b.opts);
+  const months = [...ms].sort(), opts = draftOpts(b.opts);
   if ('problem' in opts) return opts;
-  if (opts.type === 'avail') return { title, months: [...ms].sort(), members: [], opts };
+  if (opts.type === 'avail') return { title, months, members: [], opts };
   const mb = b.members;
   if (!Array.isArray(mb) || mb.length < 1 || mb.length > CAL_MEMBERS_MAX) return { problem: 'members' };
   const members: { id?: string; name: string }[] = [], ids = new Set<string>(), keys = new Set<string>();
@@ -172,7 +168,7 @@ export function calDraftOf(body: unknown): { title: string; months: string[]; me
     if (m.id !== undefined) ids.add(m.id);
     members.push(m.id !== undefined ? { id: m.id, name } : { name });
   }
-  return { title, months: [...ms].sort(), members, opts };
+  return { title, months, members, opts };
 }
 
 /** A calendar's data as read (a snapshot, a reply, a stored row), field by field, or null: the id, a title, months
@@ -198,7 +194,7 @@ export function calDataOf(x: unknown): CalData | null {
     const row: CalRow = {};
     for (const m of months) {
       const s = typeof r[m] === 'string' ? monthRow(m, r[m]) : '';
-      if (s && !isBlank(s)) row[m] = s;
+      if (!isBlank(s)) row[m] = s;
     }
     if (Object.keys(row).length) marks[id] = row;
   }
