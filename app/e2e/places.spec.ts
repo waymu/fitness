@@ -11,7 +11,7 @@ import { islandUp } from './island.ts';
 import { fromMenu } from './hud.ts';
 import { newRecord } from './record.ts';
 import { shot } from './shots.ts';
-import { finger, fixturePlaces, manyPlaces, picToken, routePlaces, withCard } from './places.ts';
+import { finger, fixturePlaces, manyPlaces, picToken, placesKept, routePlaces, withCard } from './places.ts';
 import { settle } from './overlap.ts';
 import { KEY_OF } from './relay.ts';
 import { aboveKeyboard, fakeKeyboard, keyboard, KEYBOARD_PX } from './keyboard.ts';
@@ -424,6 +424,7 @@ test('offline: a first run offline says so, もう一度 loads; the copy on this
   await view(page).locator('[data-places-error] button')[how]();
   await expect(rows(page)).toHaveCount(10);
   // the copy, read again after a reload with the relay out of reach
+  await placesKept(page, 10);
   relay.down(true);
   await page.reload();
   await islandUp(page);
@@ -440,6 +441,7 @@ test('offline: a first run offline says so, もう一度 loads; the copy on this
   expect(relay.calls.at(-1)?.search).toBe('?since=5');
   await expect(view(page).locator('[data-places-meta]')).toHaveText('11件 · 同期 1時間前');
   // kept: the next load reads all 11 offline
+  await placesKept(page, 11);
   relay.down(true);
   await page.reload();
   await islandUp(page);

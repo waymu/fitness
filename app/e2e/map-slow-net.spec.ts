@@ -12,7 +12,7 @@ import { close } from './nav.ts';
 import { BASE, islandUp } from './island.ts';
 import { fromMenu } from './hud.ts';
 import { newRecord } from './record.ts';
-import { manyPlaces, routePlaces } from './places.ts';
+import { manyPlaces, placesKept, routePlaces } from './places.ts';
 import { fixtureTiles, mapsDrawn, openTrip } from './trips.ts';
 import { KEY_OF } from './relay.ts';
 import { countDraws, still } from './slownet.ts';
@@ -47,9 +47,10 @@ test('保存した場所 relaunched, the relay, the photo links and the basemap 
   await page.addInitScript(() => localStorage.setItem('island.placesCam', JSON.stringify({ center: [127.9, 26.7], zoom: 10 })));
   await page.goto('');
   await islandUp(page);
-  // the first opening: the list fetched and kept on the phone
+  // the first opening: the list fetched and kept on the phone (written just after it shows: the reload waits for it)
   await fromMenu(page, 'places', how);
   await expect(page.locator('dialog[open] [data-places-meta]')).toContainText('300件');
+  await placesKept(page, rows.length);
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   // relaunched with the network stalled: the relay, the details, the TileJSON and its tiles never answered
@@ -96,6 +97,7 @@ test('a trail relaunched, its topo tiles and the relay held: the route and the s
   await islandUp(page);
   await open();
   await expect(page.locator('dialog[open] [data-trail-map]')).toHaveAttribute('data-places', '3');
+  await placesKept(page, NEAR.length);
   await close(page, 'x'); // (✕: Esc on a trail is ‹)
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   const held = await Promise.all([hold(page, /\/places(\?|$)/), hold(page, /^https:\/\/(basemap\.nationalmap\.gov|cyberjapandata\.gsi\.go\.jp)\//)]);

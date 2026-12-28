@@ -1,7 +1,7 @@
 // 保存した場所's relay routes as the specs see them (places.spec.ts, hiking's layer): GET /places answered by page.route
 // from invented places (no real list: the repo is public), with notes (for every key alike) and Google's details,
 // `?since=` answered with a delta, GET /places/pics a place's photo tokens and their images. No network.
-import { PINNED_DATE, type Page } from './fixtures.ts';
+import { PINNED_DATE, expect, type Page } from './fixtures.ts';
 import { readFileSync } from 'node:fs';
 import { placesPayload, type Period, type Place, type PlaceCat, type PlaceDet } from '../src/lib/contract/places.ts';
 import { RELAY_ORIGIN } from './relay.ts';
@@ -11,6 +11,23 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const NOW_S = Date.parse(`${PINNED_DATE}:00+09:00`) / 1000;
 const DAY_S = 86_400;
 const week = (o: number, c: number, days = [0, 1, 2, 3, 4, 5, 6]): Period[] => days.map((d) => ({ d, o, c }));
+
+/** The phone's copy of 保存した場所 (lib/places/cache.ts: IndexedDB `island-places`) holding `n` places: what a reload
+ *  that must read it waits on. The store writes it just after the fetched rows show (places/store.svelte.ts fetch, `void
+ *  writeCache`): a reload in between aborts the write, and the relaunch has no copy (map-slow-net's relaunch, the relay
+ *  held: 「読み込み中…」, ~1 run in 10 under load, 12-28). The probe never makes the database (an upgrade is aborted). */
+export const placesKept = (page: Page, n: number) => expect.poll(() => page.evaluate(() => new Promise<number>((res) => {
+  const r = indexedDB.open('island-places');
+  r.onupgradeneeded = () => r.transaction?.abort();
+  r.onerror = () => res(-1);
+  r.onsuccess = () => {
+    const db = r.result;
+    if (!db.objectStoreNames.contains('kv')) return (db.close(), res(-1));
+    const q = db.transaction('kv').objectStore('kv').get('places');
+    q.onsuccess = () => (db.close(), res((q.result as { p?: { n?: number } } | undefined)?.p?.n ?? 0));
+    q.onerror = () => (db.close(), res(-1));
+  };
+})), { message: '保存した場所’s copy kept on the phone' }).toBe(n);
 
 /** A spec's place: `hours` the hours its det gets from routePlaces when the fixture has none (the payload carries none). */
 export type FixturePlace = Place & { hours?: Period[] | null };

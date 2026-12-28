@@ -7,7 +7,7 @@ import { islandUp } from './island.ts';
 import { fromMenu } from './hud.ts';
 import { newRecord } from './record.ts';
 import { shot } from './shots.ts';
-import { routePlaces, withCard } from './places.ts';
+import { placesKept, routePlaces, withCard } from './places.ts';
 import { bigPlaces } from './placesBig.ts';
 import { fixtureTiles, mapsDrawn } from './trips.ts';
 import { readFileSync } from 'node:fs';
@@ -61,11 +61,7 @@ test.describe('393×852', () => {
     // 3,400 places took ~28 s of CI's software GL, at the 30 s timeout: flaky, full logic tier 46090366718, 46092765897)
     await expect(meta(page)).toContainText('3,400件');
     // (the copy written: IndexedDB)
-    await expect.poll(() => page.evaluate(() => new Promise<number>((res) => {
-      const r = indexedDB.open('island-places');
-      r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').get('places'); q.onsuccess = () => res(q.result ? 1 : 0); q.onerror = () => res(0); };
-      r.onerror = () => res(0);
-    }))).toBe(1);
+    await placesKept(page, bigPlaces().length);
     await closeAll(page);
     const release = await hold(page, PLACES_URL);
     await page.reload();
@@ -312,11 +308,6 @@ test.describe('trip and trail maps', () => {
     await page.goto(`${BASE}/?demo&date=${PINNED_DATE}`);
     await islandUp(page);
   }
-  const copied = (page: Page) => expect.poll(() => page.evaluate(() => new Promise<number>((res) => {
-    const r = indexedDB.open('island-places');
-    r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').get('places'); q.onsuccess = () => res(q.result ? 1 : 0); q.onerror = () => res(0); };
-    r.onerror = () => res(0);
-  }))).toBe(1);
 
   test('the trails’ list: each row’s thumb the small square (hiking/thumbs), a 予定 card’s band the strip (hiking/bands); never a full photo', async ({ page }, info) => {
     const how = howOf(info.project.name);
@@ -342,7 +333,7 @@ test.describe('trip and trail maps', () => {
     await expect(pane).toHaveAttribute('data-focus', '2');
     const n = Number(await pane.getAttribute('data-places'));
     await expect.poll(async () => Number(await pane.getAttribute('data-places'))).toBeGreaterThan(0);
-    await copied(page);
+    await placesKept(page, LIST.length);
     // reloaded with the relay held: the squares at once
     const release = await hold(page, PLACES_URL);
     await page.reload();

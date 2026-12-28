@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { PINNED_DATE, expect, howOf, test, type How, type Page } from './fixtures.ts';
 import { BASE, islandUp } from './island.ts';
 import { fromMenu } from './hud.ts';
-import { routePlaces, type FixturePlace } from './places.ts';
+import { placesKept, routePlaces, type FixturePlace } from './places.ts';
 import { KEY_OF } from './relay.ts';
 import { shot } from './shots.ts';
 import { fixtureTiles, lineOf, lineTap, listToDay, mapReady, mapSettled, mapsDrawn, mapState, openTrip, stubGround } from './trips.ts';
@@ -202,6 +202,7 @@ test('offline: the squares from the places’ copy (the relay out of reach)', as
   const relay = await phone(page);
   await onDay(page, 2);
   await expect(map(page)).toHaveAttribute('data-places', '2');
+  await placesKept(page, PLACES.length);
   relay.down(true);
   await page.reload();
   await islandUp(page);
