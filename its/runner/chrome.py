@@ -1169,6 +1169,9 @@ def _reuse(url, ua, where, jar_text=''):
             f.write(ua + '\n')
     with open(CALENDAR_URL_CACHE, 'w') as f:
         f.write(url + '\n')
+    if jar_text:   # its cookies where the URL check and seed_jar read them, as main.take_session leaves them
+        with open(bh.CALENDAR_COOKIES, 'w') as f:
+            f.write(jar_text)
     jar_status = None
     if jar_text:
         with bh.session_jar('reuse') as (jar, c):
