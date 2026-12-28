@@ -11,7 +11,8 @@
   // and on: never the friends' viewer's). A campsite's dot opens its card (CampSheet), another candidate's its name; a
   // saved place's square its floating card (PlaceFloat); neither touches the list's selection. The maps' status
   // (MapStatus): loading, offline (the route alone), 「保存した範囲のみ」 offline with the trip's area saved
-  // (lib/offline), the location's notes. A trip with nothing to draw has no pane (TripView mounts none).
+  // (lib/offline), the location's notes. A trip with nothing to draw has no pane (TripView mounts it only for a trip
+  // with a day on the map: itinerary.ts dayOnMap). A region for VoiceOver (skipped as one).
   // Its life: mount it once per trip page and keep it mounted while another tab shows (`active` false: hidden, idle,
   // the location paused); the map is made the first time 日程 shows (MapLibre a lazy chunk, engine.ts) and let go of
   // (its WebGL context) when this unmounts. Its box is its host's (absolute, inset 0). Under mapStub() (the e2e's logic
@@ -54,11 +55,10 @@
   };
   let { trip, itinerary, day, stop, onstop, active = true, locale = i18n.locale, note = null, places, readOnly = false }: Props = $props();
 
-  const S = { all: { ja: '全体', en: 'All' } } as const satisfies Record<string, Pair>;
+  const S = { all: { ja: '全体', en: 'All' }, region: { ja: '旅の地図', en: 'Trip map' } } as const satisfies Record<string, Pair>;
 
   const days = $derived<readonly MapDay[]>(itinerary.days);
   const shown = $derived(mapDays(days));
-  const hasMap = $derived(shown.length > 0);
   /** The 全体 pill on: the whole trip, till `day` or `stop` next changes. */
   let all = $state(false);
   const focus = $derived(all ? null : focusOf(days, day, stop));
@@ -124,7 +124,7 @@
   const snapshot = (): MapState => {
     const s = map.engine?.places() ?? { squares: [], tag: '' };
     return {
-      mode: map.mode, focus, all, selected, cand, active, zoom: map.engine?.zoom() ?? null, center: map.engine?.center() ?? null, settled: map.engine?.settled() ?? false,
+      mode: map.mode, focus, all, selected, active, zoom: map.engine?.zoom() ?? null, center: map.engine?.center() ?? null, settled: map.engine?.settled() ?? false,
       ...(map.engine?.drawn() ?? { stops: 0, legs: 0 }), made, loc: here.state, layers: LAYERS.filter((l) => !!layers[l]), candidates: cands.map((p) => p.id),
       places: s.squares.length, ...s
     };
@@ -144,7 +144,7 @@
   });
   // the map made the first time 日程 shows
   $effect(() => {
-    if (active && hasMap) untrack(() => map.start('__travelMap', { state: snapshot, px: (id: string) => map.engine?.px(id) ?? null }));
+    if (active) untrack(() => map.start('__travelMap', { state: snapshot, px: (id: string) => map.engine?.px(id) ?? null }));
   });
   $effect(() => map.engine?.activate(active));
   $effect(() => {
@@ -200,45 +200,43 @@
   const squares = $derived(saved?.shown ? saved.pts : []);
 </script>
 
-<div class="whole map-attrib" class:off={!active} inert={!active || undefined} aria-hidden={!active || undefined} bind:this={host} bind:clientHeight={mapH} data-travel-map
-  data-mode={hasMap ? map.mode : 'none'} data-focus={focus ?? 'all'} data-selected={selected ?? cand ?? ''} data-places={squares.length}>
-  {#if hasMap}
-    {#if map.mode === 'stub'}
-      <!-- (a tap on the stub's ground: an empty map's, which makes no sound on the drawn map either) -->
-      <div class="stub" data-map-stub role="presentation" data-sfx="none" onclick={(e) => e.target === e.currentTarget && miss()}>
-        {#each shown as d (d.i)}
-          {#each d.stops as s, k (k)}
-            {#if s.lat != null && s.lng != null}
-              <button type="button" data-pin={s.id} data-day={d.i} data-faded={focus != null && focus !== d.i ? '' : undefined} aria-pressed={selected === s.id}
-                style:--dc={d.colour} data-sfx="tick" onclick={() => pickStop(s.id)}>{nameOf(s.name, locale)}</button>
-            {/if}
-          {/each}
+<div class="whole map-attrib" class:off={!active} inert={!active || undefined} aria-hidden={!active || undefined} bind:this={host} bind:clientHeight={mapH}
+  role="region" aria-label={pick(S.region, locale)} data-travel-map data-mode={map.mode} data-focus={focus ?? 'all'} data-selected={selected ?? cand ?? ''} data-places={squares.length}>
+  {#if map.mode === 'stub'}
+    <!-- (a tap on the stub's ground: an empty map's, which makes no sound on the drawn map either) -->
+    <div class="stub" data-map-stub role="presentation" data-sfx="none" onclick={(e) => e.target === e.currentTarget && miss()}>
+      {#each shown as d (d.i)}
+        {#each d.stops as s, k (k)}
+          {#if s.lat != null && s.lng != null}
+            <button type="button" data-pin={s.id} data-day={d.i} data-faded={focus != null && focus !== d.i ? '' : undefined} aria-pressed={selected === s.id}
+              style:--dc={d.colour} data-sfx="tick" onclick={() => pickStop(s.id)}>{nameOf(s.name, locale)}</button>
+          {/if}
         {/each}
-        {#each cands as p (p.id)}
-          <button type="button" class="cand" data-pin={p.id} aria-pressed={cand === p.id} style:--dc={KIND_COLOR[p.kind as Layer]} data-sfx="tick" onclick={() => pickCand(p.id)}>{pick(p.name, locale)}</button>
-        {/each}
-        {#each squares as p (p.id)}
-          <button type="button" class="sq" class:sel={saved?.sel?.id === p.id} data-map-place={p.id} aria-label={p.name} data-sfx="tick" onclick={() => pickPlace(p.id)}></button>
-        {/each}
-      </div>
-    {:else}
-      <div class="gl" bind:this={gl}></div>
-    {/if}
-    <MapStatus failed={map.mode === 'failed'} note={status} text={noteText} top="{Math.max(52, ctlH)}px"
-      loading={map.loading} offlineText={t('offline.mapRoute')} onretry={map.draw} />
-    <button type="button" class="disc pill all" data-map-all aria-pressed={focus === null} data-sfx="tick" onclick={() => (all = focus !== null)}><span>{pick(S.all, locale)}</span></button>
-    <div class="ctl" style:--lyr-max="{Math.max(96, mapH - ctlH - 14)}px">
-      {#if locatable}<LocateDisc size="small" loc={here.state} label={t(`travel.map.locate.${here.state}`)} onclick={locate} />{/if}
-      {#if rows.length}<MapLayers bind:open={layersOpen} label={pick(MS.layers, locale)} {rows} ontoggle={toggle} />{/if}
+      {/each}
+      {#each cands as p (p.id)}
+        <button type="button" class="cand" data-pin={p.id} aria-pressed={cand === p.id} style:--dc={KIND_COLOR[p.kind as Layer]} data-sfx="tick" onclick={() => pickCand(p.id)}>{pick(p.name, locale)}</button>
+      {/each}
+      {#each squares as p (p.id)}
+        <button type="button" class="sq" class:sel={saved?.sel?.id === p.id} data-map-place={p.id} aria-label={p.name} data-sfx="tick" onclick={() => pickPlace(p.id)}></button>
+      {/each}
     </div>
+  {:else}
+    <div class="gl" bind:this={gl}></div>
+  {/if}
+  <MapStatus failed={map.mode === 'failed'} note={status} text={noteText} top="{Math.max(52, ctlH)}px"
+    loading={map.loading} offlineText={t('offline.mapRoute')} onretry={map.draw} />
+  <button type="button" class="disc pill all" data-map-all aria-pressed={focus === null} data-sfx="tick" onclick={() => (all = focus !== null)}><span>{pick(S.all, locale)}</span></button>
+  <div class="ctl" style:--lyr-max="{Math.max(96, mapH - ctlH - 14)}px">
+    {#if locatable}<LocateDisc size="small" loc={here.state} label={t(`travel.map.locate.${here.state}`)} onclick={locate} />{/if}
+    {#if rows.length}<MapLayers bind:open={layersOpen} label={pick(MS.layers, locale)} {rows} ontoggle={toggle} />{/if}
+  </div>
 
-    {#if layer?.selected && layer.on}<PlaceFloat p={layer.selected} bottom={FLOAT_AT} onclose={() => layer.select(null)} bind:h={floatH} />{/if}
-    {#if candPlace && candPlace.kind !== 'camp'}
-      <div class="cc map-float" data-map-card={candPlace.id}>
-        <i class="kd" style:--dc={KIND_COLOR[candPlace.kind as Layer]}></i><b>{pick(candPlace.name, locale)}</b>
-        <NavButton kind="close" sfx="tick" data-map-close onclick={() => (cand = null)} />
-      </div>
-    {/if}
+  {#if layer?.selected && layer.on}<PlaceFloat p={layer.selected} bottom={FLOAT_AT} onclose={() => layer.select(null)} bind:h={floatH} />{/if}
+  {#if candPlace && candPlace.kind !== 'camp'}
+    <div class="cc map-float" data-map-card={candPlace.id}>
+      <i class="kd" style:--dc={KIND_COLOR[candPlace.kind as Layer]}></i><b>{pick(candPlace.name, locale)}</b>
+      <NavButton kind="close" sfx="tick" data-map-close onclick={() => (cand = null)} />
+    </div>
   {/if}
 </div>
 
@@ -259,7 +257,9 @@
 
   /* 全体 top left (the kit's .disc pill; on: the selected yuzu); the locate button, the layers button under it (its
      panel under that), top right */
-  .all { position: absolute; top: 4px; left: 4px; z-index: 1003; padding: 0 12px; font: 700 var(--fs-s)/1 var(--font-ui); }
+  /* (its pill drawn 6 px in from its 44 px hit all round, as the discs are: 10 px from the edge, level with ⌖) */
+  .all { position: absolute; top: 4px; left: 4px; z-index: 1003; padding: 0 18px; font: 700 var(--fs-s)/1 var(--font-ui); }
+  .all.disc::before { inset: 6px; }
   .all[aria-pressed='true'] { color: var(--c-ink); }
   .all[aria-pressed='true']::before { background: var(--ctl-sel); }
   .ctl { position: absolute; top: 4px; right: 4px; z-index: 1003; display: grid; justify-items: end; gap: 4px; pointer-events: none; }

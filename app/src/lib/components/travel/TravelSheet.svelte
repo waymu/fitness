@@ -22,7 +22,8 @@
   // `keep`: a reopening at once, where it was left, its scroll too), but for a trip on now (built again: today's day,
   // the row that is now in view) and a trip whose map was made (日程's, the first time it showed: a closed sheet holds
   // no MapLibre map, so it is let go at the close, whichever page it closes on; while open, the map stays made across
-  // the pages: TripView). A mapless trip (Seattle's) is kept.
+  // the pages: TripView). A mapless trip (Seattle's) is kept. Built again, a trip opens where it was left all the same
+  // (its page, 日程's scroll, day and selected line: `tabs`, `spots`).
   import { untrack } from 'svelte';
   import '#lib/i18n/travel.ts';
   import Sheet from '../ui/Sheet.svelte';
@@ -31,7 +32,7 @@
   import Lazy from '../ui/Lazy.svelte';
   import TripList from './TripList.svelte';
   import TravelSettings from './TravelSettings.svelte';
-  import TripView, { type Parts, type Tab } from './TripView.svelte';
+  import TripView, { type Parts, type Spot, type Tab } from './TripView.svelte';
   import AllDaysMap from './whole/AllDaysMap.svelte';
   import CampList from './CampList.svelte';
   import PackList from './PackList.svelte';
@@ -69,6 +70,9 @@
   const trailSlug = $derived(levels.top?.k === 'trail' ? levels.top.slug : null);
   const atSettings = $derived(levels.top?.k === 'settings');
   let tabs = $state<Partial<Record<TripId, Tab>>>({});
+  /** Where each trip's 日程 was left (TripView writes it as it scrolls and selects; plain: nothing here reads it). */
+  const spots: Partial<Record<TripId, Spot>> = {};
+  const spotOf = (id: TripId): Spot => (spots[id] ??= { top: null, day: null, selected: null });
   /** The guides loaded so far, and the one that failed (offline before its chunk was cached). */
   let guides = $state.raw<Partial<Record<TripId, Trip>>>({});
   let failed = $state<TripId | null>(null);
@@ -93,6 +97,7 @@
   }
   function show(id: TripId) {
     load(id);
+    fresh++;
     levels.go({ k: 'trip', id }, `[data-trip="${id}"]`);
   }
 
@@ -103,13 +108,15 @@
     const on = jumped ? undefined : TRIP_META.find((m) => phaseOf(m, now).k === 'now');
     jumped = true;
     if (on) {
+      delete spots[on.id];
       levels.reset();
       show(on.id);
       levels.dir = 'none';
-      fresh++;
     } else if (sel) load(sel);
   }
-  /** Bumped by an opening onto the trip on now: its level built afresh. */
+  /** Bumped by each trip opened: its level built afresh, never its old page brought back while still sliding out (‹ then
+   *  the same trip at once: Svelte revives a branch whose key comes back, NavLevels `key`; its scroll reset by the push).
+   *  (Not levels.key: a trail's push and pop keep the trip under it.) */
   let fresh = $state(0);
   /** Kept at the close unless the trip shown has made its map (TripView mapped) or a trail is over it: a closed sheet
    *  holds no MapLibre map. Read off the live level alone: a popped trip sliding out, its map with it, never counts (its
@@ -148,7 +155,7 @@
           {@const shown = trip}
           {@const id = shown.id}
           <TripView bind:this={view} trip={shown} {now} note={packing.note(id)} {parts} places={placesOf} onback={back} onclose={close} depth={Math.min(levels.depth, 1)} backTo={t('travel.title')} ontrail={openTrail}
-            bind:tab={() => tabs[id] ?? 'days', (v) => (tabs[id] = v)} data-trip-view={id}>
+            spot={spotOf(id)} bind:tab={() => tabs[id] ?? 'days', (v) => (tabs[id] = v)} data-trip-view={id}>
             {#snippet pack()}<PackList trip={shown} store={packing} Art={OfficialArt} />{/snippet}
           </TripView>
         {:else}

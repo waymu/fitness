@@ -26,8 +26,6 @@ describe('lines', () => {
     expect(ls[0].more[0]).toEqual({ t: '07:35', text: { ja: 'ニューリンを出発', en: 'Leave New Lynn' } });
     expect(ls[1].more).toEqual([{ t: '09:15', text: { ja: 'パーネルを出発', en: 'Leave Parnell' } }, { note: { ja: 'ツアーは事前予約', en: 'Book the tour ahead' } }]);
     expect(ls[2].more.at(-1)).toMatchObject({ t: '20:28', text: { ja: '日没' } });
-    // nothing of a drive's minutes or distance on a line
-    expect(ls.some((l) => 'how' in l || 'km' in l)).toBe(false);
   });
 
   it('every row of every trip is in one line, once', () => {
@@ -44,9 +42,11 @@ describe('lines', () => {
     expect(d4[1].more[0]).toMatchObject({ t: '03:45', text: { ja: '登山開始' } });
   });
 
-  it('the place a day sets off from (a leg’s: the map’s start pin) names the line its leg folds into', () => {
+  it('the place a day sets off from (a leg’s or a sunrise’s: the map’s start pin) names the line that row folds into', () => {
     const all = ledger(nz);
     expect(day(nz, 3)[0].from).toEqual(['s3-0']);
+    // Okinawa's camp mornings: the start pin on the sunrise row, not a leg
+    expect(lineOf(ledger(okinawa), 's2-0')).toMatchObject({ day: 2, line: { id: 's2-1' } });
     expect(lineOf(all, 's3-0')).toMatchObject({ day: 3, line: { id: 's3-1' } });
     expect(lineOf(all, 's3-2')).toMatchObject({ day: 3, line: { id: 's3-2' } });
     expect(lineOf(all, 'r1-0')).toMatchObject({ day: 1, line: { id: 'r1-0' } });

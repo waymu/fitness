@@ -109,7 +109,6 @@ test('日程’s map at the top, without オフライン用に保存 or the loca
   await expect(map).toBeVisible();
   await expect(page.locator('[data-offline-save], [data-offline-maps], [data-travel-settings-open]')).toHaveCount(0);
   await expect(map.locator('[data-locate]')).toHaveCount(0);
-  await expect(trip.locator('[data-on-map], [data-map-go], [data-map-day]')).toHaveCount(0);
   // a line tapped: its details, its pin ringed, its day focused
   await trip.locator('li[data-line="s3-2"] > .ln').tap();
   await expect(trip.locator('li[data-line="s3-2"]')).toHaveAttribute('data-selected', '');

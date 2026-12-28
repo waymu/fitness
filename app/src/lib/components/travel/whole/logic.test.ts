@@ -9,7 +9,7 @@ import { okinawa } from '#lib/travel/trips/okinawa.ts';
 import { nz } from '#lib/travel/trips/nz.ts';
 import { seattle } from '#lib/travel/trips/seattle.ts';
 import type { Trip } from '#lib/travel/types.ts';
-import { boundsOf, candidatesData, candidatesOf, fade, farFrom, findStop, focusOf, inView, legsData, mapDays, nameOf, openOn, pathOf, stopsData } from './logic.ts';
+import { boundsOf, candidatesData, candidatesOf, fade, farFrom, findStop, focusOf, inView, legsData, mapDays, nameOf, pathOf, stopsData } from './logic.ts';
 import { NOOK } from '../../map/theme.ts';
 import { CAND_LAYER, OVER_LABELS, STOP_LAYER, TAG_LAYER, WSRC, wholeStyle } from './style.ts';
 import { itinerary } from '#lib/travel/itinerary.ts';
@@ -38,20 +38,14 @@ describe('the days the map draws', () => {
     expect(mapDays(daysOf(seattle))).toEqual([]);
     expect(mapDays(itinerary(seattle, 'ja').days)).toEqual([]);
   });
-  it('shows the day asked for if drawn, else the whole trip', () => {
-    expect(openOn(days, 2)).toBe(2);
-    expect(openOn(days, 3)).toBeNull();
-    expect(openOn(days, 9)).toBeNull();
-    expect(openOn(days, null)).toBeNull();
-    expect(openOn(days, undefined)).toBeNull();
-  });
 });
 
 describe('what the map focuses: the selected line’s day, else the list’s', () => {
-  it('no line selected: the list’s day (the whole trip for none, or a day with nothing drawn)', () => {
+  it('no line selected: the list’s day if drawn, else the whole trip (none, a day with nothing drawn, no such day)', () => {
     expect(focusOf(days, 2, null)).toBe(2);
     expect(focusOf(days, null, null)).toBeNull();
     expect(focusOf(days, 3, null)).toBeNull();
+    expect(focusOf(days, 9, null)).toBeNull();
   });
   it('a line selected: its day, whatever day the list is on', () => {
     expect(focusOf(days, 2, 'a')).toBe(1);

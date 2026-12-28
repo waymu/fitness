@@ -41,8 +41,6 @@ export interface MapState {
   all: boolean;
   /** The ringed stop: the `stop` prop when it has a place on the map, else null. */
   selected: string | null;
-  /** The chosen candidate (Okinawa's dots: its card or CampSheet), or null. */
-  cand: string | null;
   /** 日程 showing (false: hidden, the map kept, no work). */
   active: boolean;
   zoom: number | null;

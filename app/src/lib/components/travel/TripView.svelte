@@ -3,6 +3,8 @@
   import type CampList from './CampList.svelte';
 
   export type Tab = 'days' | 'prep' | 'pack';
+  /** Where 日程 is: its scroll (null: not scrolled yet, it opens on the lit line), the day at its top, its selected line. */
+  export interface Spot { top: number | null; day: number | null; selected: string | null }
   /** 日程's map and 準備's campsites, through Lazy: the app's already in its chunk (`ready`: a chunk of their own offline
    *  would be a load error where the map's offline note goes), the viewer's each its own chunk (`import()`). */
   export interface Parts {
@@ -12,23 +14,13 @@
 </script>
 
 <script lang="ts">
-  // A trip on the unified kit (docs/design.md §Trips, level 2), the app's and the friends' viewer's alike (src/pub/trips
-  // TripShare): its pages under one TabBar, 日程 · 準備 · 持ち物 (`pack`: the app's PackList on its store, the viewer's
-  // on the share's snapshot), the title bar (‹ the place, ✕ where there is one) over them all. 日程 is the trip's map
-  // on top (AllDaysMap, the whole trip; a box ≈40% of the height between the bars) over every day on one page under it
-  // (Itinerary: its own scroller, the day headings held under the map; the line we're heading to lit during the trip,
-  // the page opening on it); a trip without a map (Seattle's) the list alone. The map follows the list
-  // (lib/travel/itinerary.ts MapTabProps): the day at the list's top (`viewDay`) and the selected line (`selected`); a
-  // pin tapped selects its line (Itinerary show: scrolled into view, opened), the empty map deselects. The map is made
-  // the first time 日程 shows and kept (KeptPane: hidden on the other pages, never rebuilt). 準備 the logistics cards
-  // (PrepCard; `prepTop` over them: the viewer's notes), a trip's campsites (Okinawa's: CampList) and the guide's foot.
-  // Back on 日程 from another page, it is where it was left. `tab` is the sheet's (kept while the app runs). Its private
-  // values not in yet (`note` null: offline, or the viewer's never), a line says so, or `foot` does (the viewer's, under
-  // 日程 and 準備: given whether any is locked). `places`: the saved places' layer on the map (the app's alone: the
-  // viewer's visitor isn't our user); `readOnly` (the viewer's): the map for reference, no locate button.
+  // A trip's pages (docs/design.md §Trips), the app's and the friends' viewer's (src/pub/trips TripShare): 日程 · 準備 ·
+  // 持ち物 under one TabBar, the title bar over them. 日程 is the map (AllDaysMap: a box ≈40% of the height between the
+  // bars, made once and kept while the other pages show) over the list (Itinerary, its own scroller), the two tied by
+  // MapTabProps (lib/travel/itinerary.ts); a trip without a map, the list alone. Back on 日程, it is where it was left.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Trip } from '#lib/travel/types.ts';
-  import { itinerary, guideLocale } from '#lib/travel/itinerary.ts';
+  import { dayOnMap, itinerary, guideLocale } from '#lib/travel/itinerary.ts';
   import { privateKeys } from '#lib/travel/tokens.ts';
   import { i18n, t } from '#lib/i18n/index.ts';
   import NavBar from '../ui/NavBar.svelte';
@@ -63,16 +55,20 @@
     foot?: Snippet<[boolean]>;
     /** The map's saved places (the app's). */
     places?: (path: () => [number, number][] | null) => PlacesLayer;
+    /** The viewer's: the map for reference, no locate button. */
     readOnly?: boolean;
+    /** Where 日程 was left, read at mount and written as it changes: the sheet's for each trip, so a trip built again
+     *  after a close (its map not kept) opens where it was. */
+    spot?: Spot;
     /** A hike day's トレイル (its trail pushed over this level). */
     ontrail?: (slug: string) => void;
     [data: `data-${string}`]: unknown;
   }
-  let { trip, now, tab = $bindable('days'), note, pack, parts, onback, onclose, backTo, depth = 1, prepTop, foot, places, readOnly = false, ontrail, ...rest }: Props = $props();
+  let { trip, now, tab = $bindable('days'), note, pack, parts, onback, onclose, backTo, depth = 1, prepTop, foot, places, readOnly = false, spot: given, ontrail, ...rest }: Props = $props();
 
+  /** Private values not in (`note` null: offline, or the viewer's always): a line says so, or `foot` does. */
   const locked = $derived(note === null && privateKeys(JSON.stringify(trip)).length > 0);
   const title = $derived(pick(trip.title, i18n.locale));
-  const hasMap = $derived(trip.places.length > 0);
   const hasPrep = $derived(trip.logistics.length > 0 || !!trip.camps?.length || !!trip.foot || !!prepTop);
   const items = $derived<{ id: Tab; label: string; icon: IconName }[]>([
     { id: 'days', label: t('travel.tab.days'), icon: 'calendar' },
@@ -81,26 +77,34 @@
   ]);
   const tabName = $derived(items.find((x) => x.id === tab)?.label ?? '');
   const itin = $derived(itinerary(trip, i18n.locale));
+  const hasMap = $derived(itin.days.some(dayOnMap));
+  const spot: Spot = untrack(() => given) ?? { top: null, day: null, selected: null };
 
   let scroller: HTMLElement | undefined = $state();
   let list: ReturnType<typeof Itinerary> | undefined = $state();
-  /** The day at the top of 日程's list (today's, during the trip, till it scrolls): the map's day. */
-  let viewDay = $state(untrack(() => todayDay(trip, now) ?? trip.days[0]?.n ?? 1));
+  /** The page is the live level: not one sliding out (‹, its scroll reset under it) nor under a trail. Only it writes
+   *  `spot` (a trip picked again while its old page slides out shares the record). */
+  const live = () => !scroller?.closest('[inert]');
+  /** The day at the top of 日程's list (where it was left, else today's during the trip, till it scrolls): the map's day. */
+  let viewDay = $state(untrack(() => (spot.top !== null ? spot.day : null) ?? todayDay(trip, now) ?? trip.days[0]?.n ?? 1));
+  const toDay = (d: number) => ((viewDay = d), live() && (spot.day = d));
   /** The list's selected line (its stop: the map rings it), or none. */
-  let selected = $state<string | null>(null);
-  /** 日程's scroll when another page was picked (null: not left yet; it opens on the lit line). */
-  let daysTop = $state<number | null>(null);
+  let selected = $state<string | null>(untrack(() => spot.selected));
+  const select = (id: string | null) => ((selected = id), live() && (spot.selected = id));
   let mapMade = $state(false);
 
-  /** Another page: 日程 where it was left, the others from their top. */
+  /** 日程's scroll as it moves (the other pages start from their top). */
+  const keepTop = () => {
+    if (tab === 'days' && scroller && live()) spot.top = scroller.scrollTop;
+  };
   function pickTab(id: Tab) {
     if (id === tab) return;
-    if (tab === 'days' && scroller) daysTop = scroller.scrollTop;
+    keepTop();
     tab = id;
     if (id !== 'days') void tick().then(() => scroller?.scrollTo({ top: 0 }));
   }
   /** A pin tapped: its line selected, scrolled into view and opened; the empty map: none selected. */
-  const onstop = (id: string | null) => (id ? list?.show(id) : (selected = null));
+  const onstop = (id: string | null) => (id ? list?.show(id) : select(null));
 
   let pane: { escape(): boolean } | undefined = $state();
   /** Esc: on 日程, the map's open card (or its layers) closes (true), else the sheet's own Esc. */
@@ -125,12 +129,12 @@
       </div>
     {/if}
 
-    <div class="scroll sheet-scroll" bind:this={scroller}>
+    <div class="scroll sheet-scroll" bind:this={scroller} onscroll={keepTop}>
       {#if locked && !foot}<p class="hint" data-locked-hint><Icon name="lock" size={14} /> {t('travel.locked')}</p>{/if}
 
       <div class="pane" data-pane={tab}>
         {#if tab === 'days'}
-          <Itinerary bind:this={list} bind:viewDay bind:selected {trip} {note} {now} {scroller} at={daysTop} {ontrail} />
+          <Itinerary bind:this={list} bind:viewDay={() => viewDay, toDay} bind:selected={() => selected, select} {trip} {note} {now} {scroller} at={spot.top} reach={hasMap} {ontrail} />
           {@render foot?.(locked)}
         {:else if tab === 'prep'}
           <div class="cards" data-prep>

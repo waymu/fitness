@@ -74,6 +74,8 @@ describe('the saved places layer', () => {
     // the basemap's labels make room for them unless told not to
     expect(sq.layout['icon-ignore-placement']).toBe(false);
     expect((placesLayers({ yieldLabels: false })[0] as { layout: Record<string, unknown> }).layout['icon-ignore-placement']).toBe(true);
+    // a map's own first zoom (the trip's short pane: a day's fit just under z10 still shows them)
+    expect((placesLayers({ minzoom: 9 })[0] as { minzoom?: number }).minzoom).toBe(9);
     expect([sel.id, sel.layout['text-field'], sel.layout['text-anchor']]).toEqual([SAVED.sel, ['get', 'name'], 'bottom']);
     expect((placesLayers()[1] as { layout: Record<string, unknown> }).layout['text-field']).toBeUndefined();
   });

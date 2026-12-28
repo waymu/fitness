@@ -53,6 +53,11 @@ describe('the guides’ text', () => {
     expect(pieces('Land at Auckland (AKL)')).toEqual(['Land at Auckland (AKL)']);
     expect(pieces('ニュープリマスを出発')).toBe(pieces('ニュープリマスを出発'));
   });
+  it('keeps a short bracketed run whole (no break after 「（」); an English 「 · 」 never starts a line', () => {
+    expect(pieces('タウンプラザかねひで大宮市場（名護市）').at(-1)).toBe('（名護市）');
+    expect(pieces('浜辺の茶屋（新原）')).toEqual(['浜辺の', '茶屋', '（新原）']);
+    expect(pieces('BIMBO sweet crispy wheels · strawberry shortcake ice cream')).toEqual(['BIMBO sweet crispy wheels\u00a0· strawberry shortcake ice cream']);
+  });
   it('says where a trip stands (its boarding pass)', () => {
     expect(phaseLabel({ k: 'soon', days: 97 })).toBe('あと97日');
     expect(phaseLabel({ k: 'soon', days: 1 })).toBe('明日');

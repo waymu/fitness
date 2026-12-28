@@ -13,7 +13,8 @@ import { loadTrip } from './trips/index.ts';
 import { TRIP_META } from './trips/meta.ts';
 import { isIcon } from '../components/ui/Icon.svelte';
 import { catIcon } from '../components/travel/packView.ts';
-import { lines } from '../components/travel/ledger.ts';
+import { ledger, lineOf, lines } from '../components/travel/ledger.ts';
+import { itinerary } from './itinerary.ts';
 import { SHARE_PRIVATE_NOTE_KEYS, SHARE_TRIP_REFS } from '../contract/share.ts';
 import { idLikeRuns } from '../contract/private.ts';
 import { TRAIL_SLUGS } from '../hiking/slugs.ts';
@@ -219,6 +220,11 @@ describe('the rows (types.ts RowKind: what 日程’s list and map are built fro
     const ids = t.days.flatMap((d) => lines(t, d).map((l) => l.id));
     expect(ids.filter((x, i) => ids.indexOf(x) !== i)).toEqual([]);
     for (const d of t.days) expect([...lines(t, d).flatMap((l) => l.rows)].sort((a, b) => a - b), `day ${d.n}`).toEqual(d.rows.map((_, i) => i));
+  });
+  it.each(TRIP_IDS)('%s: every pin on the map names a line of its day (a tapped pin selects one: the list never lets it go at once)', (id) => {
+    const t = TRIPS[id], all = ledger(t);
+    for (const d of itinerary(t, 'ja').days)
+      for (const s of d.stops) if (s.lat !== undefined) expect(lineOf(all, s.id)?.day, `${s.id}`).toBe(d.i);
   });
   it.each(TRIP_IDS)('%s: a colour a day, the next day’s never the same', (id) => {
     const t = TRIPS[id];

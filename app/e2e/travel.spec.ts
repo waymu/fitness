@@ -196,8 +196,8 @@ test('Seattle (over, English only): 日程 持ち物, the list alone at full hei
   await gotoTrips(page, PINNED_DATE);
   await pickTrip(page, 'seattle');
   await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '持ち物']);
-  // nothing to draw: no map box, no empty-map note; the list from the title bar down to the tab bar
-  await expect(sheet(page).locator('[data-trip-map], [data-travel-map], [data-map-empty]')).toHaveCount(0);
+  // nothing to draw: no map box; the list from the title bar down to the tab bar
+  await expect(sheet(page).locator('[data-trip-map], [data-travel-map]')).toHaveCount(0);
   const [bar, list, tabs] = await Promise.all([box(hdr(page)), box(scroller(page)), box(sheet(page).locator('[data-trip-view] .tabbar'))]);
   expect(list.y - (bar.y + bar.height)).toBeLessThan(4);
   expect(Math.abs(list.y + list.height - tabs.y)).toBeLessThan(4);
@@ -271,7 +271,7 @@ test('NZ before the trip: the map at the top of 日程, every day on the list un
   await expect(line(page, 's3-3').locator('[data-stay]')).toHaveText('泊未予約');
   const day3 = sheet(page).locator('section[data-day="3"]');
   for (const hidden of ['193', '日没', '09:15']) await expect(day3).not.toContainText(hidden);
-  // a line's details on a tap: the leg's start, the note, Googleマップ; no km, no 地図で見る
+  // a line's details on a tap: the leg's start, the note, Googleマップ; no km
   await ln(page, 's3-2').click();
   await expect(line(page, 's3-2')).toHaveAttribute('data-selected', '');
   await expect(ln(page, 's3-2')).toHaveAttribute('aria-expanded', 'true');
@@ -280,7 +280,6 @@ test('NZ before the trip: the map at the top of 日程, every day on the list un
   await expect(more).toContainText('ツアーは事前予約');
   await expect(more).not.toContainText('km');
   await expect(more.locator('a')).toHaveAttribute('target', '_blank');
-  await expect(sheet(page).locator('[data-on-map], [data-map-go], [data-map-day]')).toHaveCount(0);
   // the day holding an open line is drawn in full (never content-visibility'd away); the days below are lazy
   await expect(day3).not.toHaveClass(/lazy/);
   await expect(sheet(page).locator('section[data-day="6"]')).toHaveClass(/lazy/);
@@ -326,6 +325,7 @@ test('inside a trip: on now first; 日程 opens on the stop we are heading to, t
   await expect(lit).toHaveCount(1);
   await expect(lit).toHaveAttribute('data-line', 's3-3');
   await expect(lit).toHaveAttribute('data-now', 'moving');
+  await expect(lit).toHaveAttribute('aria-current', 'time');
   // its band alone says so: the row as any other (no 「いま移動中 · あと1時間40分 · 181 km」)
   await expect(lit.locator(':scope > .ln')).toHaveText(/^\s*16:10\s*ニュープリマス\s*泊\s*未予約\s*$/);
   // the list opened on it: a third of the way down the list (under the map), the map on day 3, nothing selected
@@ -381,6 +381,45 @@ test('reopening: the trip and its page as they were left', async ({ page }) => {
   await hdr(page).locator('.close').click();
   await fromMenu(page, 'travel');
   await expect(rows(page)).toHaveCount(4);
+});
+
+// A trip with a map is built again after the sheet's close (no map kept closed: TravelSheet), and after ‹; its 日程
+// opens where it was left all the same.
+test('reopened after a close (built again, its map not kept) or after ‹: 日程 as it was left, its scroll and its selected line', async ({ page }) => {
+  await gotoTrips(page, PINNED_DATE);
+  await pickTrip(page, 'nz');
+  await listToDay(page, 4);
+  await ln(page, 's4-2').click();
+  await expect(line(page, 's4-2')).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-selected', 's4-2');
+  expect(await scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  /** Where the selected line sits in the list's view (px under its top): what the reader sees, the same each opening
+   *  (Itinerary restores over the days' real heights, none of the days above lazy: their guessed heights moved it ~5 px
+   *  a reopen, compounding). */
+  const at = () => page.evaluate(() => {
+    const sc = document.querySelector('dialog[open] [data-trip-view] .scroll')!, li = sc.querySelector('li[data-line="s4-2"]')!;
+    return Math.round(li.getBoundingClientRect().top - sc.getBoundingClientRect().top);
+  });
+  const was = await at();
+  const asLeft = async () => {
+    await expect.poll(async () => Math.abs((await at()) - was)).toBeLessThanOrEqual(1);
+    await expect(line(page, 's4-2')).toHaveAttribute('data-selected', '');
+    await expect(sheet(page).locator('[data-more="s4-2"]')).toBeVisible();
+    await expect(map(page)).toHaveAttribute('data-selected', 's4-2');
+    await expect(map(page)).toHaveAttribute('data-focus', '4');
+  };
+  // ✕ (nothing kept: the map's trip), the pill again: into the trip, as it was
+  await hdr(page).locator('.close').click();
+  await expect(page.locator('[data-travel-map]')).toHaveCount(0);
+  await fromMenu(page, 'travel');
+  await expect(sheet(page).locator('[data-trip-view="nz"]')).toBeVisible();
+  await asLeft();
+  // ‹ to the list, NZ again at once (its page still sliding out: a new page all the same, never the leaving one brought
+  // back with its scroll reset): as it was
+  await hdr(page).locator('.back').click();
+  await expect(rows(page)).toHaveCount(4);
+  await pickTrip(page, 'nz');
+  await asLeft();
 });
 
 test('offline before the first opening: the pill says so, もう一度 opens it once back', async ({ page, context }) => {
@@ -449,6 +488,10 @@ test.describe('pictures', () => {
     await pickTrip(page, 'okinawa');
     await still(page);
     await shot(page, '07-okinawa');
+    // (its longest name: 「タウンプラザかねひで大宮市場（名護市）」, the bracket kept whole on its line)
+    await line(page, 's1-6').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await frames(page);
+    await shot(page, '07b-okinawa-omiya');
     await hdr(page).locator('.back').click();
     await pickTrip(page, 'seattle');
     await shot(page, '08-seattle');

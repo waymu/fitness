@@ -76,9 +76,10 @@ export async function listToDay(root: Page | Locator, n: number, by = 0) {
     el.scrollTop += s.getBoundingClientRect().top - el.getBoundingClientRect().top + by;
   }, [n, by] as const);
 }
-/** The day the list is on: the last day whose section starts at (or above) the list's top (as Itinerary tracks it). */
+/** The day the list is on: the last day whose section starts within a day heading's height of the list's top (as
+ *  Itinerary tracks it: the next day's once its heading reaches the top). */
 export const listDay = (root: Page | Locator) => listScroller(root).evaluate((el) => {
-  const top = el.getBoundingClientRect().top + 8;
+  const top = el.getBoundingClientRect().top + (el.querySelector('section[data-day] > .dh')?.getBoundingClientRect().height ?? 44);
   let n = Number(el.querySelector<HTMLElement>('section[data-day]')?.dataset.day ?? 1);
   for (const s of el.querySelectorAll<HTMLElement>('section[data-day]')) {
     if (s.getBoundingClientRect().top <= top) n = Number(s.dataset.day);

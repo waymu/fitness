@@ -9,13 +9,14 @@ import { TRACK_BREAK } from '#lib/places/geo.ts';
 import { bboxOf, fc, ln, pt, type Collection, type LineFeature, type PointFeature } from '../../map/geojson.ts';
 import type { Fix } from '../../map/types.ts';
 import { NOOK } from '../../map/theme.ts';
+import { dayOnMap } from '#lib/travel/itinerary.ts';
 import type { Layer, Layers, MapDay, MapStop } from './types.ts';
 
 export type Box = [[number, number], [number, number]];
 
 /** The other days' share of their colour while one is focused: drawn opaque in it mixed into the land, never
  *  see-through (several days' routes on one road stacked up into a strong line of no day's colour: NZ's road out of
- *  Newlyn, days 2, 3, 5 and 6 seven times over, read as day 1's own). */
+ *  New Lynn, days 2, 3, 5 and 6 seven times over, read as day 1's own). */
 const FADED = 0.25;
 const HEX = /^#([0-9a-f]{6})$/i;
 /** `hex` (#rrggbb) faded: FADED of it in `into` (the basemap's land). Not a hex: as it is. */
@@ -30,19 +31,16 @@ type Located = MapStop & { lat: number; lng: number };
 const located = (s: MapStop): s is Located => Number.isFinite(s.lat) && Number.isFinite(s.lng);
 const lines = (d: MapDay) => (d.legs ?? []).filter((l) => (l.line?.length ?? 0) > 1);
 
-/** The days the map draws: a stop with a position or a leg with a line. */
-export const mapDays = (days: readonly MapDay[]): MapDay[] => days.filter((d) => d.stops.some(located) || lines(d).length > 0);
-
-/** The day the map shows: `want` if the map draws it, else the whole trip (null). */
-export const openOn = (days: readonly MapDay[], want: number | null | undefined): number | null =>
-  want != null && mapDays(days).some((d) => d.i === want) ? want : null;
+/** The days the map draws (itinerary.ts dayOnMap, TripView's rule for a map at all: a stop with a position or a leg
+ *  with a line). */
+export const mapDays = (days: readonly MapDay[]): MapDay[] => days.filter(dayOnMap);
 
 /** What the map focuses (null: the whole trip): the selected line's day if a line is selected (`stop`: any line's id,
  *  on the map or not), else the list's `day`; a day the map draws nothing of: the whole trip. (The 全体 pill over it is
  *  the pane's.) */
 export function focusOf(days: readonly MapDay[], day: number | null, stop: string | null): number | null {
-  const of = stop ? days.find((d) => d.stops.some((s) => s.id === stop)) : undefined;
-  return openOn(days, of ? of.i : day);
+  const want = (stop ? days.find((d) => d.stops.some((s) => s.id === stop))?.i : undefined) ?? day;
+  return want != null && mapDays(days).some((d) => d.i === want) ? want : null;
 }
 
 /** [[west, south], [east, north]] round the focused day (null: every day), or null if it has nothing. */

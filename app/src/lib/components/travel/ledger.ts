@@ -1,7 +1,8 @@
 // 日程's lines (docs/design.md §Trips, docs/travel.md "Itinerary"): a day's rows folded by their kind (types.ts
 // RowKind) into the lines the list shows, each fact once. A stop is a line (time, place); a leg has no line of its own
-// (its time and words, and its note, go into the tap-open details of the stop it arrives at; a leg's place, where the
-// day sets off from, is that line's `from`); an event is a timed line under its stop (a line of its own before any stop,
+// (its time and words, and its note, go into the tap-open details of the stop it arrives at); a row a line stands for
+// with a place of its own (a leg's or a sunrise's: where the day sets off, a map pin with no line) is that line's
+// `from`; an event is a timed line under its stop (a line of its own before any stop,
 // or after another such); sunrise and sunset only in the details; the night's stop says 「泊」. The line we are heading
 // to during the trip (nowMark) is the one row lit. Pure: the words are the component's.
 import type { Day, DayRow, L, Place, Trip } from '#lib/travel/types.ts';
@@ -25,7 +26,8 @@ export interface Line {
   booked?: boolean;
   /** On the map (its pin the same id). */
   place?: Place;
-  /** The map ids of the places its legs set off from (a leg row's place: the map's start pin, no line of its own). */
+  /** The map ids of the places of the other rows it stands for (a leg's or a sun row's: the map's start pin, no line
+   *  of its own). */
   from: string[];
   subs: Sub[];
   more: More[];
@@ -80,7 +82,6 @@ export function lines(trip: Pick<Trip, 'places'>, day: Day): Line[] {
       for (const f of fold) {
         line.more.push({ ...(f.row.t ? { t: f.row.t } : {}), text: f.row.text });
         if (f.row.note) line.more.push({ note: f.row.note });
-        if (f.row.place) line.from.push(f.row.place);
         line.rows.push(f.i);
       }
       fold = [];
@@ -89,13 +90,14 @@ export function lines(trip: Pick<Trip, 'places'>, day: Day): Line[] {
     line.rows.push(i);
     out.push(line);
   });
+  for (const l of out) l.from = l.rows.filter((i) => i !== l.row && day.rows[i].place).map((i) => day.rows[i].place!);
   return out;
 }
 
 /** Every line of the trip by day (n → lines). */
 export const ledger = (trip: Pick<Trip, 'places' | 'days'>): Map<number, Line[]> => new Map(trip.days.map((d) => [d.n, lines(trip, d)]));
 
-/** The line a map id names, and its day: its own, or the one whose legs set off from that place (a start pin). */
+/** The line a map id names, and its day: its own, or the one standing for that place's row (a start pin). */
 export function lineOf(all: Map<number, Line[]>, id: string): { day: number; line: Line } | undefined {
   for (const [day, ls] of all) for (const line of ls) if (line.id === id || line.from.includes(id)) return { day, line };
   return undefined;

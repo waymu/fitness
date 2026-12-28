@@ -1,6 +1,6 @@
 // The saved-places layer on a non-places map (docs/places.md "Map": the trail's and the trip's), the GL side: the
 // places near the map's path (near.ts) as the trail's ink-brown squares (badge.ts), 14 px with the family's glyph
-// from z12, 10 px plain from z10, none below (hike mode's 12 px); at 0.85 opacity; under `before` (the map's own
+// from z12, 10 px plain from z10 (`minzoom`: the trip's short pane from z9), none below (hike mode's 12 px); at 0.85 opacity; under `before` (the map's own
 // marks over them); the chosen one ringed in yuzu, its name over it on a cream halo where the style has a font. Added to
 // the map's style once it's in (its own two sources), drawn only on a change; a tap on a square through the map's one
 // tap router (gl.ts). No MapLibre value imported.
@@ -31,13 +31,14 @@ export const SQUARE_Z = { min: 10, glyph: 12 } as const;
 const iconSize = (small: boolean): ExpressionSpecification => ['step', ['zoom'], 10 / 16, SQUARE_Z.glyph, (small ? 12 : 14) / 16];
 
 /** The layer's two layers, pure. `font`: the style's label font (the chosen one's name; none: the ring alone);
- *  `yieldLabels`: the basemap's labels make room for the squares (else they draw through them). */
-export function placesLayers(o: { small?: boolean; font?: string[]; yieldLabels?: boolean } = {}): LayerSpecification[] {
+ *  `yieldLabels`: the basemap's labels make room for the squares (else they draw through them); `minzoom`: the squares'
+ *  first zoom (default SQUARE_Z.min). */
+export function placesLayers(o: { small?: boolean; font?: string[]; yieldLabels?: boolean; minzoom?: number } = {}): LayerSpecification[] {
   const keep = { 'icon-allow-overlap': true, 'icon-ignore-placement': !(o.yieldLabels ?? true) };
   const tag = o.font && tagText(o.font, -1.2);
   return [
     {
-      id: SAVED.layer, type: 'symbol', source: SAVED.src, minzoom: SQUARE_Z.min,
+      id: SAVED.layer, type: 'symbol', source: SAVED.src, minzoom: o.minzoom ?? SQUARE_Z.min,
       layout: { 'icon-image': ['step', ['zoom'], PLAIN_SQUARE, SQUARE_Z.glyph, ['concat', 'tp-', ['get', 'cat']]], 'icon-size': iconSize(!!o.small), ...keep },
       paint: { 'icon-opacity': 0.85 }
     } as LayerSpecification,
@@ -66,7 +67,7 @@ interface PlacesLayerGL {
 
 const IMG = /^tp-(.+?)(-sel)?$/;
 
-export function placesLayer(map: GLMap, o: { before?: string; font?: string[]; yieldLabels?: boolean; onplace?: (id: string) => void } = {}): PlacesLayerGL {
+export function placesLayer(map: GLMap, o: { before?: string; font?: string[]; yieldLabels?: boolean; minzoom?: number; onplace?: (id: string) => void } = {}): PlacesLayerGL {
   let pts: readonly MapPlace[] = [], shown = true, small = false, sel: MapPlace | null = null;
   let ready = false, drawn = '', sized = false;
 
@@ -98,7 +99,7 @@ export function placesLayer(map: GLMap, o: { before?: string; font?: string[]; y
       map.addSource(SAVED.src, { ...EMPTY });
       map.addSource(SAVED.selSrc, { ...EMPTY });
       const before = o.before && map.getLayer(o.before) ? o.before : undefined;
-      for (const l of placesLayers({ small, font: o.font, yieldLabels: o.yieldLabels })) map.addLayer(l, before);
+      for (const l of placesLayers({ small, font: o.font, yieldLabels: o.yieldLabels, minzoom: o.minzoom })) map.addLayer(l, before);
       sized = small;
     }
     ready = true;

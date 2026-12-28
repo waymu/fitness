@@ -1,7 +1,7 @@
 # 旅行 (trips)
 
-The travel guides (Okinawa, Seattle, New Zealand, Zao). The UI is [design.md §Trips](design.md#trips); this file is the
-data, the relay's part and the map.
+The guides: Okinawa, Seattle, New Zealand, Zao. The UI is [design.md §Trips](design.md#trips); here the data, the
+relay's part and the map.
 
 ## Rules
 - Everyone edits the packing list, the guest too; ticks are **per person**; no ベル tie-in.
@@ -21,14 +21,12 @@ a private value. Each trip's dates and `tz` drive "today"; `dayColors`, one a da
 
 ### Rows
 A day row's `kind` (`RowKind`): `stop`, `stay` (not `booked`: 「未予約」), `leg` (no line: its time and words in the
-details of the stop it reaches; `go`, the way and minutes where no routed `Leg` has them, is data only), `event`,
-`flight`, `sun`. Nothing shows a leg's way, minutes or km, nor does a note (`LEG_ECHO` in the test); a gloss follows
-「 — 」 (`itinerary.ts DASH`).
+details of the stop it reaches; `go`, the way and minutes where no routed `Leg` has them, data only), `event`,
+`flight`, `sun`. A note never says a leg's minutes or km (`LEG_ECHO`); a gloss follows 「 — 」 (`itinerary.ts DASH`).
 
 ## Itinerary
-`lib/travel/itinerary.ts itinerary(trip, locale)`: days, their stops, legs and stay. 日程 (`TripView`) is the map over
-the list: the map follows the list (`MapTabProps`: the day at its top, the selected line's stop); a pin tapped selects
-its line, the empty map deselects (line and pin share the stop's id). 日程's lines are `components/travel/ledger.ts`.
+`lib/travel/itinerary.ts itinerary(trip, locale)`: days, their stops and legs, as 日程's map reads them; the list's
+lines are `components/travel/ledger.ts`; the two meet in `MapTabProps`, by the stop's id.
 
 ### Private values
 One `trip_note` row a trip on the record (whole `v`, latest `at` wins; backed up nightly). Unset keys show 🔒 ・・・.
@@ -48,13 +46,12 @@ id's state, `rm` hides it for good; latest `at`, then G > B > A. `ord` is fracti
 A tick holds when a person's latest `pack_chk` is `v: 1` after their `pack_reset`. Caps: 300 items, 300 ticks a person.
 
 ## Maps
-`components/travel/whole/`: `AllDaysMap.svelte` (one map a trip page, atop 日程, kept while 準備 or 持ち物 shows; the
-viewer's too), lazy `engine.ts`, `style.ts`, `logic.ts`; shared core in `components/map/` ([design](design.md#maps)).
+`components/travel/whole/`: `AllDaysMap.svelte` (one a trip page, atop 日程, kept while another page shows; the
+viewer's too), lazy `engine.ts`, `style.ts`, `logic.ts`; shared core `components/map/` ([design](design.md#maps)).
 Tiles: `BASEMAP` (OpenFreeMap), the only map third party (CSP). Overlays: legs in the day's colour, stops (the focused
-day fitted, the others faded; the selected stop ringed, panned into view), Okinawa's candidates (campsites, nature,
-food), saved places within 2 km of the day's path (never in the viewer). 全体 (top left) shows the whole trip till the
-list's day or line changes. States (`data-mode`): loading, ready, offline, failed, lost. Locate asks permission on the
-first tap; over 50 km from every stop the map stays on the route.
+day fitted, others faded; the selected one ringed), Okinawa's candidates (campsites, nature, food), saved places within
+2 km of the day's path (not in the viewer). States (`data-mode`): loading, ready, offline, failed, lost. Locate asks on
+the first tap; over 50 km from every stop the map stays on the route.
 
 ## Photos
 `static/travel/<trip>/`: WebP ≤ 720 px, lazy; a failed one is the paper placeholder (`ui/photoFallback.ts`).

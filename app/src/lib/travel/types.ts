@@ -88,8 +88,9 @@ export interface Day {
 }
 
 export interface Place {
-  /** Stops `s<day>-<i>`; candidates: a camp's slug (= Camp.id), `n-<slug>` nature, `f-<slug>` food. `link` (the
-   *  place on Maps) and a leg's `min` / `km` are the source's, kept for ちず though it doesn't show them yet. */
+  /** Stops `s<day>-<i>`; candidates: a camp's slug (= Camp.id), `n-<slug>` nature, `f-<slug>` food. `link`: the
+   *  place on Maps (a line's Googleマップ). A leg's `min` / `km` are data only: nothing shows them, by choice;
+   *  trips.test's guards read them. */
   id: string;
   kind: 'stop' | 'camp' | 'nature' | 'food';
   name: L;

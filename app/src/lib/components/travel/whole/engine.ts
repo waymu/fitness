@@ -32,13 +32,15 @@ export interface WholeInput {
 
 /** A fit's edges kept clear (px) in the short pane over 日程 (~393 × 200–360): the 全体 pill top left and the locate
  *  and layers discs top right (their 44 px hits from 4 px in: the top's 48, the right's 48 for the discs' column), the
- *  attribution along the bottom. */
-export const PAD = { top: 48, bottom: 28, left: 20, right: 48 };
+ *  attribution line along the bottom (a ringed stop never on it). */
+export const PAD = { top: 48, bottom: 40, left: 20, right: 48 };
 /** The visible part a ringed stop is panned into when outside it: PAD less a margin, so a fitted day's stops never
  *  move when ringed. */
 const SEEN = { top: PAD.top - 8, bottom: PAD.bottom - 8, left: PAD.left - 8, right: PAD.right - 8 };
 /** Zoomed in no further for a day (or one stop): a town's few km across the pane. */
 const MAX_ZOOM = 13;
+/** The saved places' squares from this zoom (map/places/layer.ts: z10 elsewhere): NZ's day 1 fits at z9.97 here. */
+const SQUARES_Z = 9;
 /** A focus's ease, a ring's pan (ms). */
 const FIT_MS = 500;
 const PAN_MS = 400;
@@ -152,8 +154,8 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
   map.on('resize', () => {
     if (fitted && loaded && active) ((fitted = null), fit(false));
   });
-  // (the chosen one's name in the basemap's font)
-  const saved = placesLayer(map, { before: OVER_LABELS, font: [FONT], onplace: on.place });
+  // (the chosen one's name in the basemap's font; the squares from z9: the short pane fits a day's ~13 km just under z10)
+  const saved = placesLayer(map, { before: OVER_LABELS, font: [FONT], minzoom: SQUARES_Z, onplace: on.place });
   let savedAt: WholeInput['saved'] | null = null;
   function places(i: WholeInput): void {
     if (i.saved === savedAt) return;

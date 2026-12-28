@@ -55,27 +55,39 @@ const HIRA = /^[\u3041-\u309f]+$/;
 const TAIL = /^[、。，．・）」』】〕！？：；…ー〜]+$/;
 /** A counter after a number (2月, 10日, 3日間, 10時間): kept with it. */
 const COUNTER = /^[\u3400-\u9fff]{1,2}$/;
+/** Brackets: a short bracketed run is one piece (「（名護市）」, never a break after 「（」). */
+const OPENS = /[（「『【〔〈《［(]/g;
+const CLOSES = /[）」』】〕〉》］)]/g;
+const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
 let seg: Intl.Segmenter | null | undefined;
 const cuts = new Map<string, string[]>();
 
 /**
  * A text's pieces between which a line may break (the guides' text is `word-break: keep-all`, so these are its only
  * breaks in Japanese): ICU's words (Intl.Segmenter), with a particle or okurigana, closing punctuation, a katakana
- * word's next part (ニュー + プリマス) and a number's counter kept on the word before. A string with no Japanese, or
- * a browser without the segmenter, is one piece (it breaks at its spaces). Memoised per string.
+ * word's next part (ニュー + プリマス) and a number's counter kept on the word before, and a short bracketed run
+ * (under 12 characters) kept whole from its opening bracket. A string with no Japanese, or a browser without the
+ * segmenter, is one piece (it breaks at its spaces, never before a 「 · 」). Memoised per string.
  */
 export function pieces(s: string): string[] {
   let out = cuts.get(s);
   if (out) return out;
   seg ??= typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
   out = [];
-  if (!seg || !JA.test(s)) out.push(s);
+  if (!seg || !JA.test(s)) out.push(s.replaceAll(' · ', '\u00a0· '));
   else {
     let prev = '';
+    /** Brackets open in the piece being built. */
+    let open = 0;
     for (const { segment: w } of seg.segment(s)) {
-      const glue = out.length > 0 && !/\s$/.test(prev) && (HIRA.test(w) || TAIL.test(w) || (KANA.test(w) && KANA.test(prev)) || (/\d$/.test(prev) && COUNTER.test(w)));
+      const inside = open > 0 && (out.at(-1)?.length ?? 99) < 12;
+      const glue = out.length > 0 && !/\s$/.test(prev) && (inside || HIRA.test(w) || TAIL.test(w) || (KANA.test(w) && KANA.test(prev)) || (/\d$/.test(prev) && COUNTER.test(w)));
       if (glue) out[out.length - 1] += w;
-      else out.push(w);
+      else {
+        out.push(w);
+        open = 0;
+      }
+      open = Math.max(0, open + count(w, OPENS) - count(w, CLOSES));
       prev = w;
     }
   }
