@@ -1,16 +1,18 @@
-// The whole-trip map's MapLibre side (地図 tab): the lazy chunk AllDaysMap.svelte imports the first time the tab shows
+// The trip map's MapLibre side (the pane over 日程): the lazy chunk AllDaysMap.svelte imports the first time 日程 shows
 // (never on first load, never under mapStub()). map/gl.ts makes the map (the shared options, the CSP-safe worker, the
-// tiles through the page: the service worker keeps them). A focus (a day, or 全体) fits its box; a stop selected is
-// ringed with the zoom kept, the map only panned if the stop sits off its visible part. Over the trip: the candidate
-// dots (Okinawa's layers), the saved places near the shown days (map/places/layer.ts: the app's, never the friends' viewer's) and the
-// location dot. Hidden (another tab), it does no work: a focus or a size change waits for the tab to show again.
+// tiles through the page: the service worker keeps them). A focus (a day, or the whole trip) fits its box, eased; the
+// focus follows the list as it scrolls, so a run of them costs one fit a frame at most (fitBox's ease interrupts the one
+// before: never stacked) and none for the box already fitted with the camera still there. A stop selected is ringed
+// with its name over it, the zoom kept, the map only panned if the stop sits off its visible part. Over the trip: the
+// candidate dots (Okinawa's layers), the saved places near the shown days (map/places/layer.ts: the app's, never the
+// friends' viewer's) and the location dot. Hidden (another tab), it does no work: a focus waits for 日程 to show again.
 // destroy() lets go of it all (its WebGL context, its font faces: map/gl.ts removeMap).
 import { relabel as relabelBase } from '../../map/basemap.ts';
 import { FONT, fontFaces } from '../../map/fonts.ts';
-import { fitBox, locDot, makeMap, removeMap, revealAbove, setData, settledOf, styleLife, tapRouter, watchMode, type EngineMode } from '../../map/gl.ts';
-import { placesLayer, type MapPlace, type SavedState } from '../../map/places/layer.ts';
+import { fitBox, fromUser, locDot, makeMap, removeMap, revealAbove, setData, settledOf, styleLife, tapRouter, watchMode, type EngineMode } from '../../map/gl.ts';
+import { placesLayer, tagOf, type MapPlace, type SavedState } from '../../map/places/layer.ts';
 import type { Fix } from '../../map/types.ts';
-import { boundsOf, candidatesData, findStop, inView, legsData, stopsData } from './logic.ts';
+import { boundsOf, candidatesData, findStop, inView, legsData, nameOf, stopsData } from './logic.ts';
 import { CAND_LAYER, OVER_LABELS, STOP_LAYER, WSRC, wholeStyle } from './style.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { Place } from '#lib/travel/types.ts';
@@ -28,21 +30,28 @@ export interface WholeInput {
   saved?: { pts: readonly MapPlace[]; shown: boolean; sel: MapPlace | null };
 }
 
-/** The map's edges kept clear (px): the controls top right, the foot row and a card over its bottom. */
-export const PAD = { top: 40, bottom: 132, left: 36, right: 36 };
-/** What covers the map's bottom when a card shows: a ringed stop under it is panned clear. Inside the fit's bottom
- *  pad, so a fitted day's stops never move when ringed. */
-const COVER = PAD.bottom - 8;
+/** A fit's edges kept clear (px) in the short pane over 日程 (~393 × 200–360): the 全体 pill top left and the locate
+ *  and layers discs top right (their 44 px hits from 4 px in: the top's 48, the right's 48 for the discs' column), the
+ *  attribution along the bottom. */
+export const PAD = { top: 48, bottom: 28, left: 20, right: 48 };
+/** The visible part a ringed stop is panned into when outside it: PAD less a margin, so a fitted day's stops never
+ *  move when ringed. */
+const SEEN = { top: PAD.top - 8, bottom: PAD.bottom - 8, left: PAD.left - 8, right: PAD.right - 8 };
+/** Zoomed in no further for a day (or one stop): a town's few km across the pane. */
+const MAX_ZOOM = 13;
+/** A focus's ease, a ring's pan (ms). */
+const FIT_MS = 500;
+const PAN_MS = 400;
 
 export interface WholeEngine {
   update(i: WholeInput): void;
-  /** The tab shown (true: its size taken again, a waiting fit done) or hidden (any camera move stopped). */
+  /** 日程 shown (true: its size taken again, a waiting fit done) or hidden (any camera move stopped). */
   activate(on: boolean): void;
   /** The location dot (null: none; `stale`: grey); `fly` brings the map to it. Kept till the style is in. */
   setFix(fix: Fix | null, fly: boolean, stale?: boolean): void;
   /** The chosen square kept clear of its card over the map's bottom `cover` px. */
   reveal(p: MapPlace, cover: number): void;
-  /** Back to the focus's box. */
+  /** Back to the focus's box (even if already there). */
   fit(): void;
   zoom(): number;
   center(): [number, number];
@@ -62,37 +71,57 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
   let loaded = false;
   /** A fit asked for while hidden or before the style was in: done once both hold. */
   let pendingFit = false;
+  /** The box last fitted ('w,s,e,n'), while the camera is still where that fit put it (null once a finger, a pan or a
+   *  flight moved it): the same box again is no fit. */
+  let fitted: string | null = null;
+  /** A fit waiting for the next frame (the focus's changes in one frame: one fit), and when an eased fit ends (0: none
+   *  on its way, or a finger or a flight took the camera). */
+  let frame = 0, fitEnds = 0;
   let labelled = input.locale;
   let fix: Fix | null = null, stale = false, flyOnLoad = false;
   const box = boundsOf(input.days, input.focus);
   const map = makeMap(el, {
     style: wholeStyle(input.locale, fontFaces()), via: true,
-    view: box ? { bounds: box, padding: Math.min(PAD.left, PAD.right), maxZoom: 13 } : { center: [0, 0], zoom: 4 }
+    view: box ? { bounds: box, padding: PAD, maxZoom: MAX_ZOOM } : { center: [0, 0], zoom: 4 }
   });
   const loadedNow = watchMode(map, WSRC.base, 'trip', on.mode, on.tile);
   const drawLoc = locDot(map, WSRC.loc);
   let counts = { stops: 0, legs: 0 };
 
-  function data(i: WholeInput): void {
-    const legs = legsData(i.days, i.focus), stops = stopsData(i.days, i.focus, i.selected);
-    setData(map, WSRC.legs, legs);
-    setData(map, WSRC.stops, stops);
-    setData(map, WSRC.cands, candidatesData(i.cands, i.cand));
-    counts = { stops: stops.features.length, legs: legs.features.length };
+  /** What changed since `was` set again (null: everything, as the style comes in). */
+  function data(i: WholeInput, was: WholeInput | null): void {
+    const day = !was || i.days !== was.days || i.focus !== was.focus;
+    if (day) {
+      const legs = legsData(i.days, i.focus);
+      setData(map, WSRC.legs, legs);
+      counts = { ...counts, legs: legs.features.length };
+    }
+    if (day || i.selected !== was.selected || i.locale !== was.locale) {
+      const stops = stopsData(i.days, i.focus, i.selected, (s) => tagOf(nameOf(s.name, i.locale)));
+      setData(map, WSRC.stops, stops);
+      counts = { ...counts, stops: stops.features.length };
+    }
+    if (!was || i.cands !== was.cands || i.cand !== was.cand) setData(map, WSRC.cands, candidatesData(i.cands, i.cand));
   }
   function fit(animate: boolean): void {
     if (!loaded || !active) return void (pendingFit = true);
     pendingFit = false;
-    const b = boundsOf(cur.days, cur.focus);
-    if (b) fitBox(map, b, { pad: PAD, maxZoom: 13, duration: animate ? 500 : 0 });
+    const b = boundsOf(cur.days, cur.focus), key = b?.join() ?? null;
+    if (!b || key === fitted) return;
+    fitted = key;
+    fitEnds = animate ? performance.now() + FIT_MS : 0;
+    fitBox(map, b, { pad: PAD, maxZoom: MAX_ZOOM, duration: animate ? FIT_MS : 0 });
   }
-  /** The selected stop brought into the visible part, its zoom kept (left alone if it is in view). */
+  const fitSoon = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), fit(true))));
+  /** The selected stop brought into the visible part, its zoom kept (left alone if it is in view, or a fit is on its
+   *  way: it lands on the stop's day, the stop inside it). */
   function reveal(id: string): void {
     const s = findStop(cur.days, id);
-    if (!s || !loaded || !active) return;
-    const c = map.getContainer();
-    const p = map.project([s.stop.lng, s.stop.lat]);
-    if (!inView(p, c.clientWidth, c.clientHeight, COVER, 0)) map.panTo([s.stop.lng, s.stop.lat], { duration: 400, offset: [0, -COVER / 2] });
+    if (!s || !loaded || !active || frame || performance.now() < fitEnds) return;
+    const c = map.getContainer(), ll: [number, number] = [s.stop.lng, s.stop.lat];
+    if (inView(map.project(ll), c.clientWidth, c.clientHeight, SEEN)) return;
+    fitted = null;
+    map.panTo(ll, { duration: PAN_MS, offset: [(PAD.left - PAD.right) / 2, (PAD.top - PAD.bottom) / 2] });
   }
   function relabel(i: WholeInput): void {
     if (i.locale === labelled || !loaded) return;
@@ -101,14 +130,14 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
   }
   function showFix(fly: boolean): void {
     drawLoc(fix, stale);
-    if (fix && fly) map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), duration: 600 });
+    if (fix && fly) ((fitted = null), (fitEnds = 0), map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), duration: 600 }));
   }
 
   // drawn as the style comes in (and again after iOS takes the WebGL context back and restores it: the view kept)
   styleLife(map, (first) => {
     loaded = true;
     relabel(cur);
-    data(cur);
+    data(cur, null);
     if (first || pendingFit) fit(false);
     if (fix) showFix(first && flyOnLoad);
     loadedNow();
@@ -117,6 +146,12 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
   router.add([STOP_LAYER], (f) => typeof f.properties?.id === 'string' && on.stop(f.properties.id));
   router.add([CAND_LAYER], (f) => typeof f.properties?.id === 'string' && on.cand(f.properties.id));
   router.miss(on.miss);
+  // (a finger moved the camera: the next focus fits even if its box is the one last fitted; a new size while still at a
+  // fit (the pane laid out again): fitted again to it)
+  map.on('movestart', (e) => void (fromUser(e) && ((fitted = null), (fitEnds = 0))));
+  map.on('resize', () => {
+    if (fitted && loaded && active) ((fitted = null), fit(false));
+  });
   // (the chosen one's name in the basemap's font)
   const saved = placesLayer(map, { before: OVER_LABELS, font: [FONT], onplace: on.place });
   let savedAt: WholeInput['saved'] | null = null;
@@ -137,9 +172,9 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
       places(i);
       if (!loaded) return void (i.focus !== prev.focus && (pendingFit = true));
       relabel(i);
-      if (i.days !== prev.days || i.focus !== prev.focus || i.selected !== prev.selected || i.cands !== prev.cands || i.cand !== prev.cand) data(i);
+      data(i, prev);
       // (new days, the same trip: redrawn where the camera is; a focus fits)
-      if (i.focus !== prev.focus) fit(true);
+      if (i.focus !== prev.focus) fitSoon();
       else if (i.selected && i.selected !== prev.selected) reveal(i.selected);
     },
     activate(v) {
@@ -154,8 +189,8 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
       if (loaded) showFix(fly);
       else flyOnLoad ||= fly;
     },
-    reveal: (p, cover) => revealAbove(map, [p.lng, p.lat], cover),
-    fit: () => fit(true),
+    reveal: (p, cover) => ((fitted = null), revealAbove(map, [p.lng, p.lat], cover)),
+    fit: () => ((fitted = null), fit(true)),
     zoom: () => map.getZoom(),
     center() {
       const c = map.getCenter();
@@ -172,6 +207,7 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
     places: () => saved.state(),
     settled: () => settledOf(map, loaded),
     destroy() {
+      cancelAnimationFrame(frame);
       saved.destroy();
       removeMap(map);
     }

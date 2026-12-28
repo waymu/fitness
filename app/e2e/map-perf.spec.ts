@@ -13,7 +13,7 @@ import { islandUp } from './island.ts';
 import { unfoldMenu } from './hud.ts';
 import { newRecord } from './record.ts';
 import { manyPlaces, routePlaces } from './places.ts';
-import { fixtureTiles, mapsDrawn } from './trips.ts';
+import { fixtureTiles, listToDay, mapsDrawn } from './trips.ts';
 import { FLAKY, SLOW, slow, type Net, type Seen } from './slownet.ts';
 import { measure, watch, watched, type Probe } from './memory.ts';
 import { placesPayload, type Place } from '../src/lib/contract/places.ts';
@@ -479,7 +479,7 @@ for (const prof of PROFILES) {
 const nzPlaces = (): Place[] => manyPlaces(3400).map((p, i) => ({ ...p, lat: -39.3 + (((i * 37) % 400) / 400) * 2.6, lng: 174.0 + (((i * 53) % 600) / 600) * 1.2, tz: 'Pacific/Auckland' }));
 
 for (const prof of PROFILES) {
-  perf(`りょこう, NZ's map, 3,400 places on its island (${prof.name}): opened cold and warm; each day picked; a pan, at rest`, async ({ page }, info) => {
+  perf(`りょこう, NZ's map, 3,400 places on its island (${prof.name}): opened cold and warm (日程's top); the list on each day; a pan, at rest`, async ({ page }, info) => {
     test.skip(prof.cpu > 1 && info.project.name.startsWith('webkit'), 'CPU throttling: Chromium only');
     await counters(page);
     await page.addInitScript((key) => (localStorage.setItem('e2e.render', 'map'), localStorage.setItem('island.key', key)), (await import('./relay.ts')).KEY_OF.A);
@@ -493,31 +493,30 @@ for (const prof of PROFILES) {
     await unfoldMenu(page);
     await page.locator('[data-hud-travel]').click();
     const sheet = page.locator('dialog[open] [data-travel]');
-    await sheet.locator('[data-trip="nz"]').click();
-    await expect(sheet.locator('[data-trip-view="nz"]')).toBeVisible();
+    // (the map made with 日程: the trip's tap is the map's open; warm, the trip opened again from the list)
     for (const step of ['cold', 'warm'] as const) {
       await record(page, 'trip');
       net.reset();
       const tap = Date.now();
-      await sheet.locator('[data-trip-tab="map"]').click();
+      await sheet.locator('[data-trip="nz"]').click();
       const r = await recorded(page);
       say(info, `trip ${prof.name} ${step}`, { ...summary(r), req: reqs(net.get()), ...(thr ? { wire: wired(thr.seen, tap) } : {}) });
       if (step === 'cold') {
-        await sheet.locator('[data-trip-tab="days"]').click();
-        await expect(sheet.locator('[data-pane="days"]')).toBeVisible();
+        await sheet.locator('.navbar:not([inert] .navbar) .back').click();
+        await expect(sheet.locator('[data-trip="nz"]')).toBeVisible();
       }
     }
     const tm = () => page.evaluate(() => (window as unknown as { __travelMap: { state(): { settled: boolean; places: number } } }).__travelMap.state());
     await expect.poll(async () => (await tm()).settled, { timeout: 60_000 }).toBe(true);
-    // each day: the chip's tap to the next frame (nearTrack and the pins), then to settled
-    const chips = sheet.locator('[data-map-day]');
+    // each day the list is scrolled to: the scroll to the next frame (nearTrack and the pins), then to settled (the
+    // days whose section can reach the list's top)
     const days = [];
-    for (let k = 0; k < (await chips.count()); k++) {
+    for (let k = 1; k <= 6; k++) {
       const t0 = Date.now();
-      await chips.nth(k).click();
+      await listToDay(page, k);
       const frame = await page.evaluate(() => new Promise<number>((r) => { const t = performance.now(); requestAnimationFrame(() => r(performance.now() - t)); }));
       await expect.poll(async () => (await tm()).settled, { timeout: 60_000 }).toBe(true);
-      days.push({ day: k + 1, frame: Math.round(frame), settledMs: Date.now() - t0, places: (await tm()).places });
+      days.push({ day: k, focus: (await tm() as { focus?: number | null }).focus, frame: Math.round(frame), settledMs: Date.now() - t0, places: (await tm()).places });
     }
     const rest = await idle(page);
     const box = await page.locator('dialog[open] .maplibregl-canvas').boundingBox();
@@ -533,7 +532,7 @@ for (const prof of PROFILES) {
 const mem = (info: TestInfo, what: string, rounds: number[], a: Probe, b: Probe) =>
   say(info, `mem ${what}`, { liveMaps: rounds, gl: [a.gl, b.gl], map: [a.map, b.map], ls: [a.ls, b.ls], fonts: [a.fonts, b.fonts], nodes: [a.nodes, b.nodes], heap: [a.heap, b.heap], ab: [a.ab, b.ab] });
 
-perf('memory: each map opened and closed 10×, the trip’s days switched 20×, its layers toggled 20×', async ({ page }, info) => {
+perf('memory: each map opened and closed 10×, the trip’s list moved day to day 20×, its layers toggled 20×', async ({ page }, info) => {
   test.skip(!info.project.name.startsWith('chromium'), 'CDP');
   test.setTimeout(600_000);
   const track = longTrack();
@@ -579,7 +578,7 @@ perf('memory: each map opened and closed 10×, the trip’s days switched 20×, 
     const view = page.locator('dialog[open] .lvl:not([inert]) [data-trip-view="nz"]');
     await expect(page.locator('dialog[open] [data-trip="nz"], dialog[open] .lvl:not([inert]) [data-trip-view="nz"]').first()).toBeVisible();
     if (!(await view.count())) await page.locator('dialog[open] [data-trip="nz"]').click();
-    await view.locator('[data-trip-tab="map"]').click();
+    await view.locator('[data-trip-tab="days"]').click();
   };
   await run('the trip map ×10', 10, async () => {
     await go('[data-hud-travel]');
@@ -591,16 +590,13 @@ perf('memory: each map opened and closed 10×, the trip’s days switched 20×, 
   await go('[data-hud-travel]');
   await nzMap();
   await expect.poll(async () => (await tm())?.mode, { timeout: 30_000 }).toBe('ready');
-  const chips = page.locator('dialog[open] [data-map-day]');
-  const nDays = await chips.count();
   let k = 0;
-  await run('NZ’s days switched ×20', 20, async () => {
-    await chips.nth(k++ % nDays).click();
+  await run('NZ’s list moved day to day ×20', 20, async () => {
+    await listToDay(page, 1 + (k++ % 5));
     await expect.poll(async () => (await tm())?.settled, { timeout: 30_000 }).toBe(true);
   });
   await page.locator('dialog[open] .navbar .back').click();
   await page.locator('dialog[open] [data-trip="okinawa"]').click();
-  await page.locator('dialog[open] [data-trip-tab="map"]').click();
   await expect.poll(async () => (await tm())?.mode, { timeout: 30_000 }).toBe('ready');
   await page.locator('dialog[open] [data-map-layers]').click();
   let j = 0;

@@ -1,7 +1,8 @@
 <script lang="ts">
   // A pane made the first time it shows, then kept (hidden, never display: none: a map in it keeps its size, never
-  // rebuilt) while another page shows: 旅行's and トレイル's 地図 over their pages. `made` says whether it was made yet.
-  //   <KeptPane shown={tab === 'map'} bind:made><AllDaysMap … /></KeptPane>
+  // rebuilt) while another page shows: 旅行's map over 日程, トレイル's 地図 over its list. `made` says whether it was
+  // made yet.
+  //   <KeptPane shown={tab === 'days'} bind:made><AllDaysMap … /></KeptPane>
   import type { Snippet } from 'svelte';
 
   let { shown, made = $bindable(false), children }: { shown: boolean; made?: boolean; children: Snippet } = $props();

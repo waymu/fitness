@@ -186,6 +186,8 @@ a decision is deliberate: edit its line, never let it drift.
 ## Trips and offline
 - <a id="the-trip-map"></a>**The trip map:** MapLibre on OpenFreeMap; geolocation only on the locate button
   ([travel](travel.md)). Why: open maps, no keys.
+- **日程 is the map over the list;** no 地図 tab, pass card, drive minutes or km ([design](design.md#trips)). Why: the
+  plan and where it is on one screen, rows that scan.
 - **Offline:** what a phone showed stays, bounded; areas saved by hand, 150 MB in all.
 - **Sharing:** expiring, revocable links; visits counted without IP, UA or cookies; private values redacted on the
   relay; anyone manages any link ([sharing](sharing.md)).

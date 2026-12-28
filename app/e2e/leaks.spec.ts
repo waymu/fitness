@@ -9,7 +9,7 @@ import { close } from './nav.ts';
 import { BASE, loaded3d, nav, villager } from './island.ts';
 import { hideAndShow, measure, watch, watched, type Probe } from './memory.ts';
 import { roomUp } from './rooms.ts';
-import { fixtureTiles, mapReady, mapsDrawn, openTrip, tripsSheet } from './trips.ts';
+import { fixtureTiles, listToDay, mapReady, mapsDrawn, openTrip, tripsSheet } from './trips.ts';
 import { fromMenu } from './hud.ts';
 
 test.use({ viewport: { width: 393, height: 852 } });
@@ -236,8 +236,8 @@ test('the museum in first person and out, the eye button, a bench, its fossils, 
   expect(after.ls, 'window and document listeners').toBeLessThanOrEqual(first.ls);
 });
 
-// The trip map (docs/travel.md "Maps"), drawn: in and out three times (its trip's ちず in the trips' sheet on the
-// island, then the shop between: a page off the island). Its context goes with it (map.remove() loses it; before engine.ts read the workers' abort Error's stack, that Error held
+// The trip map (docs/travel.md "Maps"), drawn: in and out three times (its trip's 日程 in the trips' sheet on the
+// island, the list moved to another day, then the shop between: a page off the island). Its context goes with it (map.remove() loses it; before engine.ts read the workers' abort Error's stack, that Error held
 // the last map and its context till the next), and so do its listeners (MapLibre's one page-wide visibilitychange
 // listener, added with the first map, stays: none more after it).
 test('the trip map in and out: no WebGL context or window listener left behind', { tag: '@chromium' }, async ({ page }) => {
@@ -253,7 +253,8 @@ test('the trip map in and out: no WebGL context or window listener left behind',
     await openTrip(page);
     await mapReady(page);
     made.push((await watched(page)).map);
-    await page.locator('dialog[open] [data-map-day="2"]').click();
+    await listToDay(page, 2);
+    await expect(page.locator('dialog[open] [data-travel-map]')).toHaveAttribute('data-focus', '2');
     await close(page, 'x'); // (✕: Esc on a trip is ‹)
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await nav(page, `${BASE}/shop${Q}`);
@@ -271,18 +272,19 @@ test('the trip map in and out: no WebGL context or window listener left behind',
   expect(after.ls, 'window and document listeners').toBeLessThanOrEqual(first.ls);
 });
 
-// The trip map made, then another page, then the sheet closed (review 2026-11-27 F1): the sheet is kept (Sheet's `keep`)
-// but not its map. Before, only a close on 地図 itself let the map go: from 日程, the hidden map and its WebGL context
-// stayed in the closed dialog till the app was hidden. Both browsers: the map's DOM gone; Chromium (a forced GC) its context.
-test('the trip map made, 日程, the sheet closed: no map kept in the closed sheet', async ({ page, browserName }) => {
+// The trip map made, then another page, then the sheet closed (review 2026-11-27 F1): a trip with a map made is never
+// kept (Sheet's `keep`). Before, only a close on the map's own page let it go: from another, the hidden map and its WebGL
+// context stayed in the closed dialog till the app was hidden. Both browsers: the map's DOM gone; Chromium (a forced
+// GC) its context.
+test('the trip map made (日程), 持ち物, the sheet closed: no map kept in the closed sheet', async ({ page, browserName }) => {
   await watch(page);
   await mapsDrawn(page);
   await fixtureTiles(page);
   await page.goto(`${BASE}/${Q}`);
   await openTrip(page);
   await mapReady(page);
-  await tripsSheet(page).locator('[data-trip-tab="days"]').click();
-  await expect(tripsSheet(page).locator('[data-pane="days"]')).toBeVisible();
+  await tripsSheet(page).locator('[data-trip-tab="pack"]').click();
+  await expect(tripsSheet(page).locator('[data-pane="pack"]')).toBeVisible();
   await close(page, 'x'); // (✕: Esc on the trip's page is ‹)
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.locator('[data-travel-map], .maplibregl-canvas')).toHaveCount(0);
@@ -290,7 +292,7 @@ test('the trip map made, 日程, the sheet closed: no map kept in the closed she
 });
 
 // The info sheets (りょこう, けっこんしき, トレイル: docs/design.md "Unified kit"), drawn, in and out three times on the
-// island: NZ's pages (its map on the fixture tiles), Okinawa's 地図 (Motobu's labels drawn in Zen Maru; its campsites on),
+// island: NZ's pages (日程's map on the fixture tiles), Okinawa's map (Motobu's labels drawn in Zen Maru; its campsites on),
 // a wedding task opened and メモ, three trails' maps (a blank topo tile). After each round no map's context, no listener,
 // no font face and no DOM node more than after the first (before glmap.ts removeMap: each guide's map left its ~19 Zen Maru
 // faces in document.fonts, each holding its woff2, 171 → 235 over three).
@@ -306,16 +308,15 @@ test('the info sheets in and out (the trips, Okinawa’s map and campsites, the 
   const closed = async () => (await page.keyboard.press('Escape'), await expect(sheet).toHaveCount(0));
   const trailUp = () => expect.poll(() => page.evaluate(() => (window as unknown as { __trailMap?: { state(): { mode: string } } }).__trailMap?.state().mode), { timeout: 30_000 }).toBe('ready');
   const round = async () => {
-    // NZ: each page, the map's drawn; ‹ to the passes; Okinawa's 地図 drawn with its campsites, a camp's card, キャンプ場, ‹
+    // NZ: each page, 日程's map drawn; ‹ to the passes; Okinawa's map drawn with its campsites, a camp's card, キャンプ場, ‹
     await openTrip(page, 'nz', 'days');
-    for (const tab of ['map', 'pack', 'days']) {
+    await mapReady(page);
+    for (const tab of ['prep', 'pack', 'days']) {
       await tripsSheet(page).locator(`[data-trip-tab="${tab}"]`).click();
-      await expect(tripsSheet(page).locator(tab === 'map' ? '[data-travel-map]' : `[data-pane="${tab}"]`)).toBeVisible();
-      if (tab === 'map') await mapReady(page);
+      await expect(tripsSheet(page).locator(`[data-pane="${tab}"]`)).toBeVisible();
     }
     await sheet.locator('.navbar .back').click();
     await tripsSheet(page).locator('[data-trip="okinawa"]').click();
-    await sheet.locator('[data-trip-tab="map"]').click();
     await mapReady(page);
     await sheet.locator('[data-map-layers]').click();
     await sheet.locator('[data-map-layer="camp"]').click();

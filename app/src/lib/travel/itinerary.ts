@@ -1,11 +1,10 @@
-// A trip's days as 日程 and 地図 share them (docs/travel.md "Itinerary"): each day's stops in order (with where they
-// are, when the map has them), the legs between them, where we sleep. Derived from the trip's rows (types.ts RowKind),
-// never guessed from their text. Pure: the map's chunk and the tests import it without the list.
+// A trip's days as 日程's list and its map share them (docs/travel.md "Itinerary"): each day's stops in order (with
+// where they are, when the map has them), the legs between them, where we sleep. Derived from the trip's rows (types.ts
+// RowKind), never guessed from their text. Pure: the map's chunk and the tests import it without the list.
 //
-// The contract between the list (TripView's 日程, Itinerary.svelte) and the whole-trip map (地図, AllDaysMap.svelte):
-// the sheet holds the day and the stop the two hand each other (MapTabProps): 地図で見る on a stop opens 地図 on that
-// stop; the map's 日程で見る opens 日程 scrolled to it; 地図 opens on the day being read (or today). A day of it:
-// `Itinerary['days'][number]`.
+// The contract between the list (Itinerary.svelte) and the whole-trip map over it (AllDaysMap.svelte), both on
+// TripView's 日程 (MapTabProps): the map follows the list (the day at its top, the selected line's stop); a pin tapped
+// selects its line, the empty map deselects. A day of it: `Itinerary['days'][number]`.
 import type { DayRow, L, Leg, Trip } from './types.ts';
 import { pick } from '#lib/i18n/pair.ts';
 
@@ -23,7 +22,8 @@ type StopKind =
   | 'flight';
 
 interface ItinStop {
-  /** The place's id (Place.id, `s3-2`) when it is on the map, else `r<day>-<row>`. What focusStop names. */
+  /** The place's id (Place.id, `s3-2`) when it is on the map, else `r<day>-<row>`: the list's line and the map's pin
+   *  by the same id. */
   id: string;
   /** As written: '08:00', '~12:00', '<21:00', or '' (none). */
   time: string;
@@ -54,7 +54,7 @@ interface ItinDay {
   /** YYYY-MM-DD, the trip's local date. */
   date: string;
   title: string;
-  /** The day's colour (its dot on 日程, its route on 地図). */
+  /** The day's colour (its dots on the list and the map, its route). */
   colour: string;
   stops: ItinStop[];
   legs: ItinLeg[];
@@ -66,19 +66,17 @@ export interface Itinerary {
   days: ItinDay[];
 }
 
-/** What the sheet hands the whole-trip map (地図's content, AllDaysMap.svelte). `day` / `stop` are the sheet's:
- *  the map follows them when they change, and reports its own picks back. */
+/** What TripView hands the whole-trip map (AllDaysMap.svelte, over 日程's list). `day` / `stop` are the list's: the
+ *  map follows them as they change (the stop's day focused, else `day`; the stop ringed), and reports a pin back. */
 export interface MapTabProps {
   trip: Trip;
   itinerary: Itinerary;
-  /** The day shown (ItinDay.i), or null for the whole trip (全体). selectedDay. */
+  /** The day the list is on (ItinDay.i: its heading at the top), or null for the whole trip. */
   day: number | null;
-  /** A stop to bring into view and ring (ItinStop.id with lat/lng), or null. focusStop. */
+  /** The selected line's stop (ItinStop.id), or null. */
   stop: string | null;
-  /** The reader picked another day on the map (or 全体: null). */
-  onday?: (day: number | null) => void;
-  /** 日程で見る on a stop: the sheet switches to 日程, scrolled to that stop (its line opened). */
-  onlist: (stop: string) => void;
+  /** A pin tapped (its id: the list selects its line) or the empty map tapped (null: the list deselects). */
+  onstop: (stop: string | null) => void;
 }
 
 const DAY_FALLBACK = '#2F86BD';

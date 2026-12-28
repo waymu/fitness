@@ -96,7 +96,7 @@ input, textarea, select, [data-kb-scroll] { scroll-margin-bottom: calc(var(--kb,
    placeholder's brown, as ui/photoFallback draws a photo that can't load ---------- */
 .photo-ph { display: grid; place-items: center; background: var(--c-paper); color: var(--c-paper-ink); }
 
-/* ---------- a map's floating card (トレイル's TrailFloat, 保存した場所's PlaceFloat, 旅行's 地図 stop card): NH's cream
+/* ---------- a map's floating card (トレイル's TrailFloat, 保存した場所's PlaceFloat, 旅行's map candidate card): NH's cream
    with the brown edge and its lip, floating over the map; where it sits is its own ---------- */
 .map-float { border-radius: var(--r-card); background: var(--c-cream); box-shadow: inset 0 0 0 2px var(--c-edge), 0 3px 0 var(--c-edge), var(--sh-float); }
 

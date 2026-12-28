@@ -1,9 +1,9 @@
 <script module lang="ts">
   /** The trip on now was jumped into this session (only the first opening does). */
   let jumped = false;
-  /** 地図's saved places (the app's alone: the viewer never makes the layer, so never loads the places' store). */
+  /** The trip map's saved places (the app's alone: the viewer never makes the layer, so never loads the places' store). */
   const placesOf = (path: () => [number, number][] | null) => new PlacesLayer(path);
-  /** 地図's map and 準備's campsites in this chunk (TripView Parts: offline, the map's own note, never a load error). */
+  /** 日程's map and 準備's campsites in this chunk (TripView Parts: offline, the map's own note, never a load error). */
   const parts: Parts = { map: async () => ({ default: AllDaysMap }), camps: async () => ({ default: CampList }) };
 </script>
 
@@ -20,8 +20,9 @@
   // session's first opening goes straight into the trip on now; any other, back where it was left (the trip and its
   // page, while the app runs). The island is paused under it (open.svelte.ts → the page's `paused`). Kept mounted between openings (Sheet's
   // `keep`: a reopening at once, where it was left, its scroll too), but for a trip on now (built again: today's day,
-  // the row that is now in view) and a trip whose 地図 was opened (a closed sheet holds no MapLibre map: let go at the
-  // close, whichever page it closes on; while open, 地図 stays made across the pages: TripView).
+  // the row that is now in view) and a trip whose map was made (日程's, the first time it showed: a closed sheet holds
+  // no MapLibre map, so it is let go at the close, whichever page it closes on; while open, the map stays made across
+  // the pages: TripView). A mapless trip (Seattle's) is kept.
   import { untrack } from 'svelte';
   import '#lib/i18n/travel.ts';
   import Sheet from '../ui/Sheet.svelte';

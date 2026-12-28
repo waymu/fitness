@@ -1,4 +1,4 @@
-// The itinerary 日程 and 地図 share (itinerary.ts): stops in order with their places, the legs, the night's stay.
+// The itinerary 日程's list and its map share (itinerary.ts): stops in order with their places, the legs, the night's stay.
 import { describe, expect, it } from 'vitest';
 import { itinerary, namePart } from './itinerary.ts';
 import { nz } from './trips/nz.ts';

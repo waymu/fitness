@@ -1,7 +1,8 @@
 // The friends' viewer, a `trips` share (docs/sharing.md "The viewer", src/pub/trips): a stranger's phone (no key,
 // nothing stored) opens `/#<token>`: the relay's `/share` read once (the token alone in a text/plain
 // body, never a key); the trips list as the app groups it, a trip's guide from the bundle with every private value
-// 🔒, its 持ち物 and notes from the snapshot, ‹ back; 地図 without オフライン用に保存 or the locate button; the gone states (expired with its
+// 🔒, its 持ち物 and notes from the snapshot, ‹ back; 日程's map at its top without オフライン用に保存 or the locate button (a line
+// ↔ its pin as in the app); the gone states (expired with its
 // date, turned off and unknown alike), busy (503 and 429) and offline with もう一度; English by the switch (日本 | EN in
 // the list's title bar, none in a trip's), kept this session. The relay is mocked (hermetic: any other host fails the test); the maps' tiles by e2e/mapTiles.ts.
 import { expect, test as base, type Page } from '@playwright/test';
@@ -72,7 +73,7 @@ test('a stranger opens the link: the list, a trip with 🔒 for every private va
   const nz = page.locator('[data-share-trip="nz"]');
   await expect(nz).toBeVisible();
   expect(await offCentre(page)).toBeLessThan(1.5);
-  await expect(nz.locator('[data-trip-tab]')).toHaveText(['日程', '地図', '準備', '持ち物']);
+  await expect(nz.locator('[data-trip-tab]')).toHaveText(['日程', '準備', '持ち物']);
   // the language on the list's bar only, not the trip's (the title still centred, above)
   await expect(nz.locator('[data-share-lang]')).toHaveCount(0);
   await expect(page.locator('[data-itinerary="nz"] section[data-day]')).toHaveCount(6);
@@ -97,27 +98,35 @@ test('a stranger opens the link: the list, a trip with 🔒 for every private va
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
-test('地図: the trip map, without オフライン用に保存 or the locate button (for reference); 地図で見る and 日程で見る hand a stop over; 準備 holds the campsites', async ({ page, relay }) => {
+test('日程’s map at the top, without オフライン用に保存 or the locate button (for reference); a line tapped rings its pin, a pin tapped selects its line; Seattle no map box; 準備 holds the campsites', async ({ page, relay }) => {
   void relay;
   // (the trip map's stub: its pins as buttons)
   await page.addInitScript(() => localStorage.setItem('e2e.render', 'none'));
   await open(page);
   await page.locator('[data-trip="nz"]').tap();
-  const line = page.locator('[data-share-trip="nz"] [data-line="s3-2"]');
-  await line.locator('.ln').tap();
-  await line.locator('[data-on-map="s3-2"]').tap();
-  const map = page.locator('[data-travel-map]');
-  await expect(map).toHaveAttribute('data-focus', '3');
-  await expect(map).toHaveAttribute('data-selected', 's3-2');
+  const trip = page.locator('[data-share-trip="nz"]');
+  const map = trip.locator('[data-trip-map] [data-travel-map]');
+  await expect(map).toBeVisible();
   await expect(page.locator('[data-offline-save], [data-offline-maps], [data-travel-settings-open]')).toHaveCount(0);
   await expect(map.locator('[data-locate]')).toHaveCount(0);
-  await map.locator('[data-pin="s3-3"]').tap();
-  await map.locator('[data-map-card="s3-3"] [data-map-go]').tap();
-  await expect(page.locator('[data-trip-tab="days"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-more="s3-3"]')).toBeInViewport();
+  await expect(trip.locator('[data-on-map], [data-map-go], [data-map-day]')).toHaveCount(0);
+  // a line tapped: its details, its pin ringed, its day focused
+  await trip.locator('li[data-line="s3-2"] > .ln').tap();
+  await expect(trip.locator('li[data-line="s3-2"]')).toHaveAttribute('data-selected', '');
+  await expect(map).toHaveAttribute('data-focus', '3');
+  await expect(map).toHaveAttribute('data-selected', 's3-2');
+  await expect(map.locator('[data-pin="s3-2"]')).toHaveAttribute('aria-pressed', 'true');
+  // a pin tapped: its line selected, its details in view
+  await map.locator('[data-pin="s5-4"]').tap();
+  await expect(trip.locator('li[data-line="s5-4"]')).toHaveAttribute('data-selected', '');
+  await expect(map).toHaveAttribute('data-selected', 's5-4');
+  await expect(page.locator('[data-more="s5-4"]')).toBeInViewport();
   await page.getByRole('button', { name: '戻る' }).tap();
-  // a hike day (Seattle's Lake 22): its facts, never the app's トレイル button nor a link off to the gone trail-map site
+  // a hike day (Seattle's Lake 22): no map box at all; its facts, never the app's トレイル button nor a link off to the
+  // gone trail-map site
   await page.locator('[data-trip="seattle"]').tap();
+  await expect(page.locator('[data-share-trip="seattle"]')).toBeVisible();
+  await expect(page.locator('[data-trip-map], [data-travel-map]')).toHaveCount(0);
   const day2 = page.locator('section[data-day="2"]');
   await day2.locator('[data-day-head="2"]').tap();
   await expect(day2.locator('[data-day-tip="2"]')).toContainText('Granite Falls, WA');
@@ -128,12 +137,12 @@ test('地図: the trip map, without オフライン用に保存 or the locate bu
   await expect(page.locator('[data-pane="prep"] [data-camp]').first()).toBeVisible();
 });
 
-test('the trip map draws MapLibre on the local tiles', async ({ page, relay }) => {
+test('the trip map (日程’s top) draws MapLibre on the local tiles', async ({ page, relay }) => {
   void relay;
   await page.addInitScript(() => localStorage.setItem('e2e.render', 'map'));
   await open(page, '?demo');
   await page.locator('[data-trip="okinawa"]').tap();
-  await page.locator('[data-trip-tab="map"]').tap();
+  await expect(page.locator('[data-pane="days"]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __travelMap?: { state(): { mode: string } } }).__travelMap?.state().mode), { timeout: 30_000 }).toBe('ready');
 });
 

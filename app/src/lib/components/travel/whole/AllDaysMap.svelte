@@ -1,18 +1,21 @@
 <script lang="ts">
-  // 地図 (docs/travel.md "Maps"; lib/travel/itinerary.ts MapTabProps): the whole trip on one real map, full height, the
-  // app's one trip map (the friends' viewer's too). Every day's route in its colour and its stops as small dots
-  // (whole/style.ts); the foot row 全体 · ● 11 · ● 12 … focuses a day (fitted, the others faded; onday) or every day.
-  // A dot tapped is ringed where it is, the zoom kept, and its card shows 「11:55 ワイトモ鍾乳洞 日程で見る ✕」
-  // (日程で見る: onlist). It follows the sheet's `day` and `stop` as they change. Top right: the locate button (the
-  // dot; far from the trip a note, not a flight; none on the viewer's, `readOnly`) and under it the layers button (a trip with candidates: Okinawa's
-  // campsites, nature, food, off at first; in the app the saved places near the shown days, `places`, first and on:
-  // never the friends' viewer's). A campsite's dot opens its card (CampSheet), another candidate's its name; a saved place's square its
-  // floating card (PlaceFloat). The maps' status (MapStatus): loading, offline (the route alone), 「保存した範囲のみ」 offline with the
-  // trip's area saved (lib/offline), the location's notes. A trip with nothing to draw: 「この旅には地図がありません」.
+  // The trip map (docs/travel.md "Maps"; lib/travel/itinerary.ts MapTabProps): the pane at the top of 日程, over the
+  // list, the app's one trip map (the friends' viewer's too). Every day's route in its colour and its stops as small
+  // dots (whole/style.ts). It follows the list: it focuses (fits, eased; the other days faded) the selected line's day
+  // if a line is selected (`stop`), else the day at the top of the list (`day`); the selected stop is ringed with its
+  // name over it and panned into view if outside the visible part, the zoom kept. The 全体 pill top left shows the whole
+  // trip till `day` or `stop` next changes (or it is tapped again). A dot tapped: onstop(id) (the list selects its line);
+  // an empty map tapped: the map's cards closed and onstop(null). Top right: the locate button (the dot; far from the
+  // trip a note, not a flight; none on the viewer's, `readOnly`) and under it the layers button (a trip with candidates:
+  // Okinawa's campsites, nature, food, off at first; in the app the saved places near the shown days, `places`, first
+  // and on: never the friends' viewer's). A campsite's dot opens its card (CampSheet), another candidate's its name; a
+  // saved place's square its floating card (PlaceFloat); neither touches the list's selection. The maps' status
+  // (MapStatus): loading, offline (the route alone), 「保存した範囲のみ」 offline with the trip's area saved
+  // (lib/offline), the location's notes. A trip with nothing to draw has no pane (TripView mounts none).
   // Its life: mount it once per trip page and keep it mounted while another tab shows (`active` false: hidden, idle,
-  // the location paused); the map is made the first time the tab shows (MapLibre a lazy chunk, engine.ts) and let go of
-  // (its WebGL context) when this unmounts. Under mapStub() (the e2e's logic tier) no map: its dots and squares as
-  // buttons. `window.__travelMap` (hooks on) is the specs' view.
+  // the location paused); the map is made the first time 日程 shows (MapLibre a lazy chunk, engine.ts) and let go of
+  // (its WebGL context) when this unmounts. Its box is its host's (absolute, inset 0). Under mapStub() (the e2e's logic
+  // tier) no map: its dots and squares as buttons. `window.__travelMap` (hooks on) is the specs' view.
   import { onMount, untrack } from 'svelte';
   import type { Locale } from '#lib/i18n/index.ts';
   import { i18n, t } from '#lib/i18n/index.ts';
@@ -23,9 +26,7 @@
   import { online } from '#lib/ui-state/online.svelte.ts';
   import { areas } from '#lib/offline/areas.svelte.ts';
   import { S as PS } from '#lib/places/strings.ts';
-  import Icon from '../../ui/Icon.svelte';
   import NavButton from '../../ui/NavButton.svelte';
-  import Phrases from '../../ui/Phrases.svelte';
   import MapStatus from '../../map/MapStatus.svelte';
   import MapLayers from '../../map/MapLayers.svelte';
   import LocateDisc from '../../map/LocateDisc.svelte';
@@ -36,12 +37,11 @@
   import { MS } from '../../map/strings.ts';
   import type { PlacesLayer } from '../../map/places/layer.svelte.ts';
   import { pick, type Pair } from '#lib/i18n/pair.ts';
-  import { md } from '#lib/i18n/format.ts';
-  import { candidatesOf, dom, farFrom, findStop, mapDays, nameOf, openOn, pathOf } from './logic.ts';
+  import { candidatesOf, farFrom, findStop, focusOf, mapDays, nameOf, pathOf } from './logic.ts';
   import { KIND_COLOR, LAYERS, type Layer, type Layers, type MapDay, type MapState } from './types.ts';
 
   type Props = MapTabProps & {
-    /** The tab is showing. False: hidden and idle, the map kept. */
+    /** 日程 is showing. False: hidden and idle, the map kept. */
     active?: boolean;
     /** The labels' language (default: the reader's). */
     locale?: Locale;
@@ -52,22 +52,20 @@
     /** The friends' viewer's: the trip for reference, no locate button (as its trail maps). */
     readOnly?: boolean;
   };
-  let { trip, itinerary, day, stop, onday, onlist, active = true, locale = i18n.locale, note = null, places, readOnly = false }: Props = $props();
+  let { trip, itinerary, day, stop, onstop, active = true, locale = i18n.locale, note = null, places, readOnly = false }: Props = $props();
 
-  const S = {
-    all: { ja: '全体', en: 'All' },
-    inPlan: { ja: '日程で見る', en: 'In the plan' },
-    none: { ja: 'この旅には地図がありません', en: 'No map for this trip' }
-  } as const satisfies Record<string, Pair>;
+  const S = { all: { ja: '全体', en: 'All' } } as const satisfies Record<string, Pair>;
 
   const days = $derived<readonly MapDay[]>(itinerary.days);
   const shown = $derived(mapDays(days));
   const hasMap = $derived(shown.length > 0);
-  let focus = $state<number | null>(untrack(() => openOn(itinerary.days, day)));
-  /** The ringed stop, the chosen candidate (one at a time; a saved place's square is the layer's own). */
-  let selected = $state<string | null>(null);
+  /** The 全体 pill on: the whole trip, till `day` or `stop` next changes. */
+  let all = $state(false);
+  const focus = $derived(all ? null : focusOf(days, day, stop));
+  /** The ringed stop (the list's selected line, if it is on the map); the chosen candidate (a saved place's square is
+   *  the layer's own). */
+  const selected = $derived(findStop(days, stop) ? stop : null);
   let cand = $state<string | null>(null);
-  const card = $derived(findStop(days, selected));
   const candPlace = $derived(cand ? (trip.places.find((p) => p.id === cand) ?? null) : null);
 
   // the candidate layers (off at first) and the saved places near the shown days (on by default)
@@ -87,12 +85,13 @@
   let host: HTMLDivElement | undefined = $state();
   let gl: HTMLDivElement | undefined = $state();
   let made = 0;
-  let footH = $state(0);
   let mapH = $state(0);
   let floatH = $state(0);
+  /** A floating card's foot over the map's bottom (px). */
+  const FLOAT_AT = 8;
   const input = () => ({ days, focus, selected, locale, cands, cand, saved });
 
-  // the location (paused while the tab is hidden or the page is); far from every stop: the dot, a note, no flight
+  // the location (paused while 日程 is hidden or the page is); far from every stop: the dot, a note, no flight
   let flyNext = false;
   const here = useLocate<'far'>({
     el: () => host,
@@ -125,32 +124,25 @@
   const snapshot = (): MapState => {
     const s = map.engine?.places() ?? { squares: [], tag: '' };
     return {
-      mode: map.mode, focus, selected, active, zoom: map.engine?.zoom() ?? null, center: map.engine?.center() ?? null, settled: map.engine?.settled() ?? false,
+      mode: map.mode, focus, all, selected, cand, active, zoom: map.engine?.zoom() ?? null, center: map.engine?.center() ?? null, settled: map.engine?.settled() ?? false,
       ...(map.engine?.drawn() ?? { stops: 0, legs: 0 }), made, loc: here.state, layers: LAYERS.filter((l) => !!layers[l]), candidates: cands.map((p) => p.id),
       places: s.squares.length, ...s
     };
   };
 
-  // the sheet's day (the cards closed unless on it)
+  // the list's day or line changed: the 全体 pill off (the map follows the list again)
   $effect(() => {
-    const d = day;
-    untrack(() => {
-      focus = openOn(days, d);
-      if (focus != null && findStop(days, selected)?.day.i !== focus) selected = null;
-      layer?.select(null);
-    });
+    void day;
+    void stop;
+    untrack(() => (all = false));
   });
-  // the sheet's stop (地図で見る): ringed; its day focused if another day is
+  // the map gone to another day, or a line ringed: the map's own cards closed (they were about what it showed)
   $effect(() => {
-    const id = stop;
-    untrack(() => {
-      const s = findStop(days, id);
-      if (!s) return;
-      pickStop(s.stop.id);
-      if (focus != null && focus !== s.day.i) ((focus = s.day.i), onday?.(focus));
-    });
+    void focus;
+    void selected;
+    untrack(close);
   });
-  // the map made the first time the tab shows
+  // the map made the first time 日程 shows
   $effect(() => {
     if (active && hasMap) untrack(() => map.start('__travelMap', { state: snapshot, px: (id: string) => map.engine?.px(id) ?? null }));
   });
@@ -162,52 +154,54 @@
   // a square chosen: the map eased only if it would sit under its card
   $effect(() => {
     const p = layer?.selected, h = floatH;
-    if (p && h) untrack(() => map.engine?.reveal(p, footH + 8 + h));
+    if (p && h) untrack(() => map.engine?.reveal(p, FLOAT_AT + h));
   });
 
   onMount(() => () => map.destroy());
 
+  /** A stop's dot: the list selects its line (the ring comes back as `stop`). */
   function pickStop(id: string) {
-    ((selected = id), (cand = null), layer?.select(null));
+    close();
+    onstop(id);
   }
   /** A candidate's dot: a campsite's card, another's name. */
   function pickCand(id: string) {
-    ((cand = id), (selected = null), layer?.select(null));
+    ((cand = id), layer?.select(null));
     const c = trip.camps?.find((x) => x.id === id);
     if (c) ((camp = c), (campOpen = true));
   }
   function pickPlace(id: string) {
-    ((selected = null), (cand = null), layer?.select(id));
+    ((cand = null), layer?.select(id));
   }
-  /** An empty map's tap: every card and the layers' panel closed. */
+  /** The map's own cards and the layers' panel closed (the list's selection is the list's). */
+  function close() {
+    ((cand = null), layer?.select(null), (layersOpen = false));
+  }
+  /** An empty map's tap: the cards closed, the list's line too. */
   function miss() {
-    ((selected = null), (cand = null), layer?.select(null), (layersOpen = false));
-  }
-  function focusOn(d: number | null) {
-    focus = d;
-    miss();
-    onday?.(d);
+    close();
+    if (stop != null) onstop(null);
   }
   const toggle = (id: string) => (id === 'places' ? layer?.toggle() : (layers = { ...layers, [id]: !layers[id as Layer] }));
   /** Esc: an open card or the layers panel closes (true); else the sheet's own Esc. */
   export function escape(): boolean {
-    if (!selected && !cand && !layer?.selected && !layersOpen) return false;
-    miss();
+    if (!cand && !layer?.selected && !layersOpen) return false;
+    close();
     return true;
   }
-  const dayLabel = (d: MapDay) => `${t('travel.day', { n: d.i }, locale)} · ${md(d.date)}${d.title ? ` · ${nameOf(d.title, locale)}` : ''}`;
 
   /** Offline with the trip's area saved (旅行 › 設定: OfflineMaps): 「保存した範囲のみ」 over whatever it drew. */
   const areaSaved = $derived(['saved', 'partial', 'saving'].includes(areas.state(`trip-${trip.id}`).k));
   const status = $derived(map.mode === 'failed' ? null : areaSaved && !online.current ? 'saved' : map.mode === 'offline' ? 'offline' : here.note);
   const noteText = $derived(here.note === 'denied' ? pick(MS.refused, locale) : here.note === 'again' ? pick(MS.again, locale) : here.note === 'far' ? t('travel.map.note.far') : undefined);
   const locatable = $derived(!readOnly && map.mode !== 'failed');
-  const discs = $derived((rows.length ? 1 : 0) + (locatable ? 1 : 0));
+  /** The top controls' column (each disc a 44 hit, 4 apart, from 4 in): the note under it (the pill's row at least). */
+  const ctlH = $derived(4 + 48 * ((rows.length ? 1 : 0) + (locatable ? 1 : 0)));
   const squares = $derived(saved?.shown ? saved.pts : []);
 </script>
 
 <div class="whole map-attrib" class:off={!active} inert={!active || undefined} aria-hidden={!active || undefined} bind:this={host} bind:clientHeight={mapH} data-travel-map
-  data-mode={hasMap ? map.mode : 'none'} data-focus={focus ?? 'all'} data-selected={selected ?? cand ?? ''} data-places={squares.length} style:--peek="{footH}px">
+  data-mode={hasMap ? map.mode : 'none'} data-focus={focus ?? 'all'} data-selected={selected ?? cand ?? ''} data-places={squares.length}>
   {#if hasMap}
     {#if map.mode === 'stub'}
       <!-- (a tap on the stub's ground: an empty map's, which makes no sound on the drawn map either) -->
@@ -230,72 +224,49 @@
     {:else}
       <div class="gl" bind:this={gl}></div>
     {/if}
-    <MapStatus failed={map.mode === 'failed'} note={status} text={noteText} top="{8 + 48 * discs}px" bottom="{footH}px"
+    <MapStatus failed={map.mode === 'failed'} note={status} text={noteText} top="{Math.max(52, ctlH)}px"
       loading={map.loading} offlineText={t('offline.mapRoute')} onretry={map.draw} />
-    <div class="ctl" style:--lyr-max="{Math.max(120, mapH - footH - 64)}px">
+    <button type="button" class="disc pill all" data-map-all aria-pressed={focus === null} data-sfx="tick" onclick={() => (all = focus !== null)}><span>{pick(S.all, locale)}</span></button>
+    <div class="ctl" style:--lyr-max="{Math.max(96, mapH - ctlH - 14)}px">
       {#if locatable}<LocateDisc size="small" loc={here.state} label={t(`travel.map.locate.${here.state}`)} onclick={locate} />{/if}
       {#if rows.length}<MapLayers bind:open={layersOpen} label={pick(MS.layers, locale)} {rows} ontoggle={toggle} />{/if}
     </div>
 
-    {#if layer?.selected && layer.on}<PlaceFloat p={layer.selected} bottom={footH + 8} onclose={() => layer.select(null)} bind:h={floatH} />{/if}
-    <div class="bottom">
-      {#if card}
-        <div class="stop map-float" data-map-card={card.stop.id}>
-          <span class="ct">{#if card.stop.time}<span class="tm">{card.stop.time}</span>{/if}<b>{nameOf(card.stop.name, locale)}</b></span>
-          <button type="button" class="go" data-map-go data-sfx="tick" onclick={() => onlist(card.stop.id)}>{pick(S.inPlan, locale)}</button>
-          <NavButton kind="close" sfx="tick" data-map-close onclick={() => (selected = null)} />
-        </div>
-      {:else if candPlace && candPlace.kind !== 'camp'}
-        <div class="stop map-float" data-map-card={candPlace.id}>
-          <span class="ct"><i class="kd" style:--dc={KIND_COLOR[candPlace.kind as Layer]}></i><b>{pick(candPlace.name, locale)}</b></span>
-          <NavButton kind="close" sfx="tick" data-map-close onclick={() => (cand = null)} />
-        </div>
-      {/if}
-      <div class="foot" role="group" aria-label={t('travel.map.days')} bind:clientHeight={footH}>
-        <button type="button" data-map-day="all" aria-pressed={focus === null} data-sfx="tick" onclick={() => focusOn(null)}>{pick(S.all, locale)}</button>
-        {#each shown as d (d.i)}
-          <button type="button" data-map-day={d.i} aria-pressed={focus === d.i} aria-label={dayLabel(d)} style:--dc={d.colour} data-sfx="tick" onclick={() => focusOn(d.i)}><i></i>{dom(d.date)}</button>
-        {/each}
+    {#if layer?.selected && layer.on}<PlaceFloat p={layer.selected} bottom={FLOAT_AT} onclose={() => layer.select(null)} bind:h={floatH} />{/if}
+    {#if candPlace && candPlace.kind !== 'camp'}
+      <div class="cc map-float" data-map-card={candPlace.id}>
+        <i class="kd" style:--dc={KIND_COLOR[candPlace.kind as Layer]}></i><b>{pick(candPlace.name, locale)}</b>
+        <NavButton kind="close" sfx="tick" data-map-close onclick={() => (cand = null)} />
       </div>
-    </div>
-  {:else}
-    <div class="empty" data-map-empty><Icon name="map" size={28} /><p><Phrases text={pick(S.none, locale)} /></p></div>
+    {/if}
   {/if}
 </div>
 
 {#if trip.camps?.length}<CampSheet bind:open={campOpen} {camp} {note} />{/if}
 
 <style>
-  /* the whole tab's box (its host gives the height); hidden while another tab shows, the map kept laid out */
+  /* the pane's box (its host gives the size); hidden while another tab shows, the map kept laid out */
   .whole { position: absolute; inset: 0; isolation: isolate; overflow: hidden; background: color-mix(in srgb, var(--c-sky) 30%, var(--card)); touch-action: none; -webkit-user-select: none; user-select: none; }
   .whole.off { visibility: hidden; pointer-events: none; }
   .gl { position: absolute; inset: 0; touch-action: none; }
-  .stub { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 12px 56px 12px 12px; overflow: auto; }
+  /* (clear of the 全体 pill over its top left and the discs down its right) */
+  .stub { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 52px 56px 12px 12px; overflow: auto; }
   .stub button { min-height: 32px; padding: 0 10px; border: 2px solid var(--dc); border-radius: var(--r-pill); background: var(--card); font: 500 var(--fs-s)/1 var(--font-ui); }
   .stub button[data-faded] { opacity: .4; }
   .stub button[aria-pressed='true'] { background: var(--dc); color: #fff; }
   .stub .sq { width: 32px; border: 0; border-radius: 6px; background: var(--c-ink); box-shadow: inset 0 0 0 3px var(--c-cream); }
   .stub .sq.sel { box-shadow: inset 0 0 0 3px var(--c-cream), 0 0 0 3px var(--c-yuzu); }
 
-  /* the locate button, the layers button under it (its panel under that), top right */
+  /* 全体 top left (the kit's .disc pill; on: the selected yuzu); the locate button, the layers button under it (its
+     panel under that), top right */
+  .all { position: absolute; top: 4px; left: 4px; z-index: 1003; padding: 0 12px; font: 700 var(--fs-s)/1 var(--font-ui); }
+  .all[aria-pressed='true'] { color: var(--c-ink); }
+  .all[aria-pressed='true']::before { background: var(--ctl-sel); }
   .ctl { position: absolute; top: 4px; right: 4px; z-index: 1003; display: grid; justify-items: end; gap: 4px; pointer-events: none; }
   .ctl > :global(*) { pointer-events: auto; }
 
-  /* a stop's (or a candidate's) card over the foot row; the days as compact cells that wrap, never cut off */
-  .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1002; display: grid; pointer-events: none; }
-  .bottom > * { pointer-events: auto; }
-  .stop { margin: 0 12px 8px; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 14px; }
-  .ct { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
-  .tm { flex: none; font: 600 var(--fs-s)/1.3 var(--font-num); color: var(--text-soft); }
-  .ct b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 var(--fs-body)/1.35 var(--font-body); }
-  .kd { flex: none; align-self: center; width: 10px; height: 10px; border-radius: 50%; background: var(--dc); }
-  .go { flex: none; min-height: 44px; padding: 0 6px; border: 0; background: none; font: 700 var(--fs-s)/1 var(--font-ui); color: var(--leaf-text); cursor: pointer; }
-  .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 6px 8px; background: var(--surface); box-shadow: 0 -1px 0 var(--lip); }
-  .foot button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 0 9px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text); font: 600 var(--fs-body)/1 var(--font-num); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .foot button:first-child { font: 700 var(--fs-s)/1 var(--font-ui); }
-  .foot button[aria-pressed='true'] { background: var(--c-yuzu); color: var(--c-ink); }
-  .foot i { width: 8px; height: 8px; border-radius: 50%; background: var(--dc); }
-
-  .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--text-soft); background: var(--surface); }
-  .empty p { margin: 0; font: 400 var(--fs-body)/1.4 var(--font-body); }
+  /* a candidate's card (Okinawa's nature and food dots: its name) over the map's bottom */
+  .cc { position: absolute; left: 12px; right: 12px; bottom: 8px; z-index: 1002; display: flex; align-items: center; gap: 10px; padding: 2px 2px 2px 14px; }
+  .cc b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 var(--fs-body)/1.35 var(--font-body); }
+  .kd { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--dc); }
 </style>

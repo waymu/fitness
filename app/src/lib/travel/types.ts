@@ -27,9 +27,10 @@ interface Section { head?: L; kind: 'tl' | 'bul'; rows: Row[] }
 interface Stat { k: L; v: L }
 
 /** What a day's row is (docs/travel.md "Rows"), which says how 日程 shows it:
- *  - `stop`: we arrive somewhere (its own line: time, place, how we got there);
+ *  - `stop`: we arrive somewhere (its own line: time, place);
  *  - `stay`: the stop we sleep at that night (its line says 「泊」; one a day at most);
- *  - `leg`: we set off (no line of its own: the next stop's 「車 2時間31分」, 「09:30発」 on the day's first);
+ *  - `leg`: we set off (no line of its own: its time, words and note in the tap-open details of the stop it arrives
+ *    at; its place, where the day sets off, that line's `from`, the map's start pin; never its way, minutes or km);
  *  - `event`: something done where we are (a timed line under its stop; a line of its own before any stop);
  *  - `flight`: a flight, a line of its own;
  *  - `sun`: sunrise or sunset (only in its stop's tap-open details). */
@@ -38,7 +39,7 @@ type RowKind = 'stop' | 'stay' | 'leg' | 'event' | 'flight' | 'sun';
 /** A day's timeline row; `place` names the map stop (Place.id) it arrives at (a `leg`'s: the place it leaves), when
  *  there is one; `dd` a row on another date than the day's (-1 the NZ flight out on the eve, 1 the flight home after
  *  midnight); `tz` the zone its time is in when that isn't the trip's (the flight out of Narita, on Tokyo's clock).
- *  The note is the small print shown on tap: never the drive's time or distance (the leg says them). */
+ *  The note is the small print shown on tap: never the drive's time or distance (trips.test LEG_ECHO). */
 export interface DayRow {
   t: string;
   kind: RowKind;
@@ -49,7 +50,8 @@ export interface DayRow {
   tz?: string;
   /** A `stay`'s bed is booked (false: 「未予約」 in bold). Only on a stay, always on one. */
   booked?: boolean;
-  /** A `leg`'s way and minutes where no routed Leg says them, or says them wrong (a bus's timetable beats free-flow). */
+  /** A `leg`'s way and minutes where no routed Leg says them, or says them wrong (a bus's timetable beats free-flow):
+   *  the data's alone (nothing shows them; trips.test's guards read them). */
   go?: { mode: Leg['mode']; min?: number };
 }
 
@@ -162,7 +164,7 @@ export interface Trip {
   end: string;
   tz: string;
   cover: Photo;
-  /** A colour per day (d1…, one for every day): its dot on 日程, its route on 地図. */
+  /** A colour per day (d1…, one for every day): its dots on 日程's list and map, its route. */
   dayColors: string[];
   /** [west, south, east, north]: every place is inside it (the old map's window where it had one). */
   bbox: [number, number, number, number];

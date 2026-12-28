@@ -1,13 +1,13 @@
-// The whole-trip map's input and hook (地図 tab, docs/travel.md "Maps"): the itinerary's days as far as the map reads
+// The trip map's input and hook (the pane over 日程, docs/travel.md "Maps"): the itinerary's days as far as the map reads
 // them (a structural slice of lib/travel/itinerary.ts ItinDay: its days pass in as they are, so the map never imports
 // the list's code), the candidate layers (Okinawa's), and the specs' view of it. Pure.
 import type { L, Place } from '#lib/travel/types.ts';
 import type { LocState } from '../../map/types.ts';
 
 export interface MapStop {
+  /** ItinStop.id: the list's line id too (`stop`, onstop). */
   id: string;
-  /** As the list writes it ('11:55'; '' or none: no time). */
-  time?: string;
+  /** Its pin's tag when ringed, the stub's button. */
   name: string | L;
   /** No position: in the list, not on the map. */
   lat?: number;
@@ -15,11 +15,8 @@ export interface MapStop {
 }
 
 export interface MapDay {
-  /** The day's number (1-based): what `day` and the foot row's cells name. */
+  /** The day's number (1-based): what `day` names. */
   i: number;
-  /** YYYY-MM-DD (the foot row shows its day of the month). */
-  date: string;
-  title?: string | L;
   /** The day's route colour. */
   colour: string;
   stops: readonly MapStop[];
@@ -38,11 +35,15 @@ export const KIND_COLOR: Record<Layer, string> = { camp: '#F28A2E', nature: '#1E
 export interface MapState {
   /** 'stub' (the e2e's logic tier: no MapLibre), 'loading', 'ready', 'offline' (no basemap tile came), 'failed', 'lost'. */
   mode: string;
-  /** The focused day (null: 全体). */
+  /** The focused day (null: the whole trip: the 全体 pill on, or no day to follow). */
   focus: number | null;
-  /** The ringed stop. */
+  /** The 全体 pill on (till `day` or `stop` next changes). */
+  all: boolean;
+  /** The ringed stop: the `stop` prop when it has a place on the map, else null. */
   selected: string | null;
-  /** The tab showing (false: hidden, the map kept, no work). */
+  /** The chosen candidate (Okinawa's dots: its card or CampSheet), or null. */
+  cand: string | null;
+  /** 日程 showing (false: hidden, the map kept, no work). */
   active: boolean;
   zoom: number | null;
   center: [number, number] | null;

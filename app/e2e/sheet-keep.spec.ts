@@ -1,11 +1,12 @@
 // The sheets kept mounted between openings (Sheet's `keep`, ui-state/keptSheets.ts): けんこう,
 // ごはん, けっこんしき, りょこう and トレイル's list. A reopening is the same content, not built again, and still as an opening
 // should be (けんこう on 1週 · かつどう at its top, its charts drawn in the first frame); at most three kept, the least
-// recently opened let go; a level holding a map (りょこう's 地図, a trail, トレイル's 地図 once made) let go at the close.
+// recently opened let go; a level holding a map (a trip's 日程 with its map, a trail, トレイル's 地図 once made) let go at
+// the close.
 import { expect, howOf, test, type Page } from './fixtures.ts';
 import { loaded3d } from './island.ts';
 import { fromMenu, openFoodSheet } from './hud.ts';
-import { gotoTrip, tripsSheet } from './trips.ts';
+import { gotoTrip, pickTrip, tripsSheet } from './trips.ts';
 
 const sheet = (page: Page) => page.locator('dialog[open]');
 const health = (page: Page) => page.getByRole('button', { name: 'けんこう', exact: true });
@@ -154,15 +155,19 @@ test('three kept at most: the least recently opened let go', async ({ page }) =>
   await expect(sheet(page).locator('[data-wedding][data-kept-tag]')).toHaveCount(1);
 });
 
-test('りょこう: kept on a trip’s page, where it was left; on 地図 let go at the close (no map held closed)', async ({ page }) => {
-  await gotoTrip(page, 'nz', 'pack');
-  await tag(page, '[data-trip-view="nz"]');
+test('りょこう: kept on a trip’s page, where it was left (Seattle: no map); a trip whose 日程 made its map let go at the close, from any page (no map held closed)', async ({ page }) => {
+  await gotoTrip(page, 'seattle', 'pack');
+  await tag(page, '[data-trip-view="seattle"]');
   await closed(page);
   await fromMenu(page, 'travel');
-  await expect(tripsSheet(page).locator('[data-trip-view="nz"][data-kept-tag]')).toHaveCount(1);
+  await expect(tripsSheet(page).locator('[data-trip-view="seattle"][data-kept-tag]')).toHaveCount(1);
   await expect(tripsSheet(page).locator('[data-pane="pack"]')).toBeVisible();
-  await tripsSheet(page).locator('[data-trip-tab="map"]').click();
-  await expect(tripsSheet(page).locator('[data-travel-map]')).toBeVisible();
+  // NZ: its 日程 (the map at its top, made), then 持ち物: closed, nothing kept
+  await sheet(page).locator('.navbar:not([inert] .navbar) [data-nav-back]').click();
+  await pickTrip(page, 'nz');
+  await expect(tripsSheet(page).locator('[data-trip-map] [data-travel-map]')).toBeVisible();
+  await tripsSheet(page).locator('[data-trip-tab="pack"]').click();
+  await expect(tripsSheet(page).locator('[data-travel-map]')).toBeHidden();
   await closed(page);
   await expect(page.locator('[data-travel]')).toHaveCount(0);
   await expect(page.locator('[data-travel-map]')).toHaveCount(0);

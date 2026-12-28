@@ -43,11 +43,11 @@ for (const [name, open, ready] of hudSheets)
   });
 
 // The info sheets (りょこう, けっこんしき, トレイル: docs/design.md "Unified kit"), each at rest on its busiest page (NZ's
-// map and a trail's, drawn on fixture tiles): the island draws no frame under it, nothing behind it animates, and the
+// 日程 with its map and a trail's, drawn on fixture tiles): the island draws no frame under it, nothing behind it animates, and the
 // page asks for no animation frame but the map's own (a tile in late on a slow runner, its fade: MapLibre's chunks,
 // vite.config.ts maplibre-names): no loop left running, nothing kicking the paused island.
 const infoSheets = {
-  travel: async (page: Page) => { await page.locator('dialog[open] [data-trip="nz"]').click(); await page.locator('dialog[open] [data-trip-tab="map"]').click(); await mapReady(page); },
+  travel: async (page: Page) => { await page.locator('dialog[open] [data-trip="nz"]').click(); await mapReady(page); },
   wedding: async (page: Page) => { await page.locator('dialog[open] [data-wed-task] .head').first().click(); },
   hiking: async (page: Page) => {
     await page.locator('dialog[open] [data-trail]').first().click();

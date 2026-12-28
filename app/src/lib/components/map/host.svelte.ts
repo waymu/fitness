@@ -1,4 +1,4 @@
-// A map's engine on its component (docs/design.md "Maps"; the trip's 地図, a trail's map, トレイル's 地図, 保存した場所's
+// A map's engine on its component (docs/design.md "Maps"; a trip's 日程 map, a trail's map, トレイル's 地図, 保存した場所's
 // map), the lifecycle every one shares: what it shows (`mode`: the stub under mapStub(), loading till its style and a
 // first tile are in), whether a tile has come, the engine once made (its chunk loaded: mapLoader; `make` given the
 // engine's hooks for those two), `loading` for MapStatus, start() in the component's mount (once: the specs' view on

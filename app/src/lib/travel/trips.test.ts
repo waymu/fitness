@@ -209,11 +209,11 @@ describe('the trip data', () => {
   });
 });
 
-/** A note that says the leg's time or distance again (the leg line does: 「車 2時間31分」): '16分 · コーヒー',
+/** A note that says a leg's time or distance (日程 shows none: no 「車 2時間31分」): '16分 · コーヒー',
  *  '{km:193} · 渋滞なしで2時間31分', '8 min on foot', 'ショップから24分'. Not a time of day, nor a margin ('20–40分の余裕'). */
 const LEG_ECHO = /(?:^|[\s·、])(?:徒歩|\S+(?:から|まで))?\d+分(?:$|[\s·、])|\d+時間\d+分|渋滞なし|free-flow|\{km:|(?<![–\d])\d+ min\b|\(\S* ?h drive\)/;
 
-describe('the rows (types.ts RowKind: what 日程 and 地図 are built from)', () => {
+describe('the rows (types.ts RowKind: what 日程’s list and map are built from)', () => {
   it.each(TRIP_IDS)('%s: 日程’s lines: each id once in the trip (the open line, the scroll target, the keyed list), every row on exactly one', (id) => {
     const t = TRIPS[id];
     const ids = t.days.flatMap((d) => lines(t, d).map((l) => l.id));
@@ -254,11 +254,15 @@ describe('the rows (types.ts RowKind: what 日程 and 地図 are built from)', (
       });
     }
   });
-  it.each(TRIP_IDS)('%s: no note says the leg again where the leg line shows it (its minutes, its km)', (id) => {
+  it.each(TRIP_IDS)('%s: no note says the minutes or km of the leg into its stop (日程 shows no drive times or distances)', (id) => {
     const t = TRIPS[id];
     for (const d of t.days)
-      for (const l of lines(t, d))
-        if (l.how?.min || l.km) for (const m of l.more) for (const x of strs(m.note ?? {})) expect(LEG_ECHO.test(x), `day ${d.n} ${l.id}: ${x}`).toBe(false);
+      for (const l of lines(t, d)) {
+        // (a leg routed into it with its minutes or km, or a leg row's own minutes: a walk's guide time is the hike's)
+        const leg = l.place && t.legs.find((g) => g.day === d.n && g.to === l.place!.id && g.i === l.place!.i);
+        const timed = !!(leg && (leg.min || leg.km)) || l.rows.some((i) => !!d.rows[i].go?.min);
+        if (timed) for (const m of l.more) for (const x of strs(m.note ?? {})) expect(LEG_ECHO.test(x), `day ${d.n} ${l.id}: ${x}`).toBe(false);
+      }
     for (const d of t.days) for (const r of d.rows) for (const x of strs(r.text)) expect(/\(\S* ?h drive\)/.test(x), x).toBe(false);
   });
   it('the leg-echo guard catches what the notes said before, and lets real facts through', () => {

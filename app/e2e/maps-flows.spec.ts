@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE } from './island.ts';
 import { KEY_OF } from './relay.ts';
-import { openTrip } from './trips.ts';
+import { listToDay, openTrip } from './trips.ts';
 import { toTrack } from '../src/lib/contract/hikeTrack.ts';
 
 const view = (p: Page) => p.locator('dialog[open] [data-places]');
@@ -335,9 +335,11 @@ test.describe('trip and trail maps', () => {
   test('a slow relay: the trip’s and the trail’s squares from the copy before it answers; the one switch shared (off on the trip: off on the trail, kept over a reload)', async ({ page }, info) => {
     const how = howOf(info.project.name);
     await app(page);
-    await openTrip(page, 'okinawa', 'map');
+    await openTrip(page, 'okinawa');
     const pane = page.locator('dialog[open] [data-travel-map]');
-    await pane.locator('[data-map-day="2"]')[how]();
+    // (the list on day 2: the map, and its squares, follow it)
+    await listToDay(page, 2);
+    await expect(pane).toHaveAttribute('data-focus', '2');
     const n = Number(await pane.getAttribute('data-places'));
     await expect.poll(async () => Number(await pane.getAttribute('data-places'))).toBeGreaterThan(0);
     await copied(page);
@@ -345,8 +347,9 @@ test.describe('trip and trail maps', () => {
     const release = await hold(page, PLACES_URL);
     await page.reload();
     await islandUp(page);
-    await openTrip(page, 'okinawa', 'map');
-    await pane.locator('[data-map-day="2"]')[how]();
+    await openTrip(page, 'okinawa');
+    await listToDay(page, 2);
+    await expect(pane).toHaveAttribute('data-focus', '2');
     await expect.poll(async () => Number(await pane.getAttribute('data-places'))).toBeGreaterThan(0);
     expect(n).toBeGreaterThanOrEqual(0);
     // the switch off here

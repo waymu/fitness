@@ -10,13 +10,14 @@ import { fakeYoutube } from './youtube.ts';
 test.use({ viewport: { width: 393, height: 659 } });
 const NIGHT = '?demo&date=2026-11-04T22:00';
 
-/** The texts under 3:1 now (a gradient or a filter on the way down: the background a guess, left out). */
+/** The texts under 3:1 now (a gradient or a filter on the way down: the background a guess, left out; the trip map's
+ *  stub too: the logic tier's stand-in, its pins buttons with a day's others faded, where the phone draws a map). */
 async function low(page: Page) {
   await expect(page.locator('html')).toHaveAttribute('data-tod', 'night');
   // (each finite animation at its end: a score's bump flashes gold for a moment)
   await page.evaluate(() => document.getAnimations().forEach((a) => a.effect?.getComputedTiming().iterations !== Infinity && a.finish()));
   const lows = await lowContrast(page);
-  return lows.filter((l) => !l.flags.some((f) => f === 'img' || f === 'filter')).map((l) => `${l.ratio}:1 ${l.fg} on ${l.bg} “${l.text}” ${l.sel}`);
+  return lows.filter((l) => !l.flags.some((f) => f === 'img' || f === 'filter') && !l.sel.includes('[data-map-stub]')).map((l) => `${l.ratio}:1 ${l.fg} on ${l.bg} “${l.text}” ${l.sel}`);
 }
 
 /** WebKit taps (the phones' input), Chromium clicks. */
@@ -165,7 +166,7 @@ test('a trip’s 日程 reads at night: the day heading’s date and the row on 
   await expect(day.locator('[data-now]')).toHaveCount(1);
   await day.locator('[data-now]').scrollIntoViewIfNeeded();
   expect(await low(page)).toEqual([]);
-  await day.locator('[data-day-head] .date').scrollIntoViewIfNeeded();
+  await day.locator('[data-day-head]').scrollIntoViewIfNeeded();
   expect(await low(page)).toEqual([]);
 });
 

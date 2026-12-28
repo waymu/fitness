@@ -1,13 +1,15 @@
-// 地図, the trip's whole-trip map (components/travel/whole: AllDaysMap, docs/travel.md "Maps"; NZ on the demo, Okinawa
-// with its candidate layers and campsites). The logic tier (the gate): under drawOff() no map is made, the stub's dots
-// are buttons and its state the hook's (window.__travelMap); the tab around it is the real one: the foot row's days
-// (全体 · ● 11 · ● 12 …) focus a day, a stop tapped shows its card (日程で見る hands it to the list, ✕ closes), 地図で見る
-// from the list rings it, a trip with no map says so in the same tab shape, the candidate layers, the locate button.
-// Drawn (@render): MapLibre on the fixture tiles (never the network): a day focused fits its route, a stop tapped is
-// ringed with the zoom kept, the map survives a tab switch (one map, idle while hidden); offline, the route alone with
-// a note; no tile yet, 「地図を読み込み中…」. Its context let go of on close: leaks.spec.
+// The trip map at the top of 日程 (components/travel/whole: AllDaysMap, docs/travel.md "Maps"; NZ on the demo, Okinawa
+// with its candidate layers and campsites), and the list under it. The logic tier (the gate): under drawOff() no map is
+// made, the stub's dots are buttons and its state the hook's (window.__travelMap); the page around it is the real one:
+// the map follows the list (the day at the list's top focused, the others faded; the 全体 pill the whole trip till the
+// list moves on), a line tapped rings its pin, a pin tapped selects its line (scrolled into view, its details open), an
+// empty map's tap or the line again lets go, as does the line scrolled out of the list; a trip with no map (Seattle) has
+// no map box; the candidate layers; the locate button. Drawn (@render): MapLibre on the fixture tiles (never the
+// network): the list's day fitted (its route), 全体 the whole trip, a stop tapped ringed with the zoom kept, a line's stop
+// off the zoomed-in map panned into its visible part; the map kept across a page switch (one map, idle while hidden);
+// offline, the route alone with a note; no tile yet, 「地図を読み込み中…」. Its context let go of on close: leaks.spec.
 import { expect, test, type Page, type Route } from './fixtures.ts';
-import { fixtureTiles, gotoTrip, mapReady, mapSettled, mapState, mapsDrawn } from './trips.ts';
+import { fixtureTiles, gotoTrip, inList, lineOf, lineTap, listDay, listScroller, listToDay, mapReady, mapSettled, mapState, mapsDrawn, pickTrip, stubGround } from './trips.ts';
 import { nz } from '../src/lib/travel/trips/nz.ts';
 import { okinawa } from '../src/lib/travel/trips/okinawa.ts';
 
@@ -17,14 +19,27 @@ test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('e2e
 
 const map = (p: Page) => p.locator('dialog[open] [data-travel-map]');
 const tab = (p: Page, id: string) => p.locator(`dialog[open] [data-trip-tab="${id}"]`);
+const pin = (p: Page, id: string) => map(p).locator(`[data-pin="${id}"]`);
+const all = (p: Page) => map(p).locator('[data-map-all]');
 /** The days with a map (a stop with a position or a leg's line), by n. */
 const mapDays = (t: typeof nz) => t.days.filter((d) => t.places.some((p) => p.kind === 'stop' && p.day === d.n) || t.legs.some((l) => l.day === d.n)).map((d) => d.n);
 const stopsOf = (t: typeof nz, day: number) => t.places.filter((p) => p.kind === 'stop' && p.day === day);
-/** Tap a stop's dot on the drawn map (its point from the hook). */
+/** A stop's point on the drawn map (the hook's: px from the map's top left). */
+const px = (page: Page, id: string) => page.evaluate((s) => (window as unknown as { __travelMap: { px(id: string): [number, number] | null } }).__travelMap.px(s), id);
+/** Tap a stop's dot on the drawn map. */
 async function tapStop(page: Page, id: string) {
-  const at = await page.evaluate((s) => (window as unknown as { __travelMap: { px(id: string): [number, number] | null } }).__travelMap.px(s), id);
+  const at = await px(page, id);
   const box = (await map(page).boundingBox())!;
   await page.mouse.click(box.x + at![0], box.y + at![1]);
+}
+/** A spot on the drawn map 32 px or more from every stop (and clear of the 全体 pill and the buttons at the top). */
+async function emptySpot(page: Page, t: typeof nz) {
+  const box = (await map(page).boundingBox())!;
+  const pts = (await Promise.all(t.places.filter((p) => p.kind === 'stop').map((p) => px(page, p.id)))).filter((p) => !!p);
+  const spot = [[12, box.height / 2], [12, box.height - 36], [box.width / 2, box.height - 36], [box.width - 60, box.height - 36], [box.width / 2, 70], [12, 70]]
+    .find(([x, y]) => pts.every(([a, b]) => Math.hypot(a - x, b - y) > 32));
+  expect(spot, 'a spot clear of every stop').toBeTruthy();
+  return { x: box.x + spot![0], y: box.y + spot![1] };
 }
 /** The geolocation API answering `err` (the prompt refused: Chromium and WebKit both refuse without a grant). */
 const refused = (page: Page) => page.addInitScript(() => {
@@ -32,74 +47,114 @@ const refused = (page: Page) => page.addInitScript(() => {
     value: { watchPosition: (_ok: unknown, err: (e: { code: number }) => void) => (setTimeout(() => err({ code: 1 }), 50), 1), clearWatch: () => {} }
   });
 });
+const selectedLines = (p: Page) => p.locator('dialog[open] [data-itinerary] li[data-line][data-selected]');
 
-test('the stub: the foot row (全体 and a cell a day), opens on the day being read, a day focused, 全体 again', async ({ page }) => {
+test('the stub at the top of 日程: on the day being read; the list scrolled to a day, the map on it (its pins full, the others faded); 全体 the whole trip till the list moves on', async ({ page }) => {
   await gotoTrip(page, 'nz');
   await expect(map(page)).toHaveAttribute('data-mode', 'stub');
-  const days = mapDays(nz);
-  const cells = map(page).locator('[data-map-day]');
-  await expect(cells).toHaveCount(days.length + 1);
-  await expect(cells.first()).toHaveText('全体');
-  // a cell: the day's dot and its day of the month, 44 px wide at least, 40 tall
-  const d1 = map(page).locator(`[data-map-day="${days[0]}"]`);
-  await expect(d1).toHaveText(String(Number(nz.days[0].date.slice(8))));
-  const b = (await d1.boundingBox())!;
-  expect(b.width).toBeGreaterThanOrEqual(44);
-  expect(b.height).toBeGreaterThanOrEqual(40);
+  // no day row: the list is the map's days
+  await expect(map(page).locator('[data-map-day], [data-map-go], [data-map-card]')).toHaveCount(0);
   // Nov 4, before the trip: the list on its first day, so the map too
-  await expect(map(page)).toHaveAttribute('data-focus', String(days[0]));
-  await expect(d1).toHaveAttribute('aria-pressed', 'true');
-  // day 3: its stops full, the others faded
-  await map(page).locator('[data-map-day="3"]').click();
+  await expect(map(page)).toHaveAttribute('data-focus', String(mapDays(nz)[0]));
+  await expect(all(page)).toHaveText('全体');
+  await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
+  // day 3 read: its stops full, the others faded
+  await listToDay(page, 3);
   await expect(map(page)).toHaveAttribute('data-focus', '3');
-  await expect(map(page).locator(`[data-pin="${stopsOf(nz, 3)[0].id}"]`)).not.toHaveAttribute('data-faded');
-  await expect(map(page).locator(`[data-pin="${stopsOf(nz, 1)[0].id}"]`).first()).toHaveAttribute('data-faded', '');
-  await map(page).locator('[data-map-day="all"]').click();
+  await expect(pin(page, stopsOf(nz, 3)[1].id)).not.toHaveAttribute('data-faded');
+  await expect(pin(page, stopsOf(nz, 1)[1].id)).toHaveAttribute('data-faded', '');
+  // 全体: every day, none faded; again: back on the list's day
+  await all(page).click();
+  await expect(all(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(map(page)).toHaveAttribute('data-focus', 'all');
   await expect(map(page).locator('[data-pin][data-faded]')).toHaveCount(0);
+  expect((await mapState(page)).all).toBe(true);
+  await all(page).click();
+  await expect(map(page)).toHaveAttribute('data-focus', '3');
+  await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
+  // 全体 on, the list moved on to day 4: the map on day 4
+  await all(page).click();
+  await expect(map(page)).toHaveAttribute('data-focus', 'all');
+  await listToDay(page, 4);
+  await expect(map(page)).toHaveAttribute('data-focus', '4');
+  await expect(all(page)).toHaveAttribute('aria-pressed', 'false');
+  // the last day too: the list scrolled to its end, that day at its top (however short it is), the map on it
+  const last = mapDays(nz).at(-1)!;
+  await listScroller(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect.poll(() => listDay(page)).toBe(last);
+  await expect(map(page)).toHaveAttribute('data-focus', String(last));
 });
 
-test('the stub: a stop tapped, its card 「time name 日程で見る ✕」; ✕ closes; 日程で見る opens 日程 on that stop', async ({ page }) => {
+// (a short last day reaches the list's top all the same: Itinerary's floor under it, else the map never followed it)
+test('a short last day (Zao’s 3rd: two lines) reaches the list’s top: the map on it', async ({ page }) => {
+  await gotoTrip(page, 'zao');
+  await expect(map(page)).toHaveAttribute('data-focus', '1');
+  await listScroller(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect.poll(() => listDay(page)).toBe(3);
+  await expect(map(page)).toHaveAttribute('data-focus', '3');
+  // (its section's top at the list's top, the day's heading held there)
+  const [s, l] = await Promise.all([page.locator('dialog[open] section[data-day="3"]').boundingBox(), listScroller(page).boundingBox()]);
+  expect(Math.abs(s!.y - l!.y)).toBeLessThan(2);
+});
+
+// The core of the page (the user's ask 2026-12-28): the row picked in the list shows where on the map, and the map's pin
+// picks its row.
+test('a line tapped rings its pin (its day focused); a pin tapped selects its line, in the list’s view with its details; an empty map’s tap, the line again, or the line scrolled out lets go', async ({ page }) => {
   await gotoTrip(page, 'nz');
-  await map(page).locator('[data-map-day="3"]').click();
-  const s = stopsOf(nz, 3).at(-1)!;
-  await map(page).locator(`[data-pin="${s.id}"]`).click();
-  await expect(map(page)).toHaveAttribute('data-selected', s.id);
-  // a ring never refocuses: the day kept
+  await listToDay(page, 3);
   await expect(map(page)).toHaveAttribute('data-focus', '3');
-  const card = map(page).locator('[data-map-card]');
-  await expect(card).toContainText(s.name.ja!);
-  await expect(card.locator('[data-map-go]')).toHaveText('日程で見る');
-  await card.locator('[data-map-close]').click();
-  await expect(card).toHaveCount(0);
+  // a line tapped: selected, its details open; its pin ringed (the one ringed)
+  await lineTap(page, 's3-2').click();
+  await expect(lineOf(page, 's3-2')).toHaveAttribute('data-selected', '');
+  await expect(lineTap(page, 's3-2')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('dialog[open] [data-more="s3-2"]')).toBeVisible();
+  await expect(map(page)).toHaveAttribute('data-selected', 's3-2');
+  await expect(pin(page, 's3-2')).toHaveAttribute('aria-pressed', 'true');
+  await expect(map(page).locator('[data-pin][aria-pressed="true"]')).toHaveCount(1);
+  expect((await mapState(page)).selected).toBe('s3-2');
+  // a pin of another day: its line selected (the other let go) and scrolled into the list's view, its details open; the
+  // map on its day
+  await pin(page, 's5-4').click();
+  await expect(lineOf(page, 's5-4')).toHaveAttribute('data-selected', '');
+  await expect(selectedLines(page)).toHaveCount(1);
+  await expect(page.locator('dialog[open] [data-more="s5-4"]')).toBeVisible();
+  await inList(page, lineOf(page, 's5-4'));
+  await expect(map(page)).toHaveAttribute('data-selected', 's5-4');
+  await expect(map(page)).toHaveAttribute('data-focus', '5');
+  await expect(pin(page, 's5-4')).toHaveAttribute('aria-pressed', 'true');
+  // an empty map's tap: let go; the map back on the day the list is on
+  await map(page).locator('[data-map-stub]').click({ position: await stubGround(page) });
+  await expect(selectedLines(page)).toHaveCount(0);
   await expect(map(page)).toHaveAttribute('data-selected', '');
-  await map(page).locator(`[data-pin="${s.id}"]`).click();
-  await card.locator('[data-map-go]').click();
+  await expect(map(page)).toHaveAttribute('data-focus', String(await listDay(page)));
+  await expect(map(page).locator('[data-pin][aria-pressed="true"]')).toHaveCount(0);
+  // a day's start (s3-0, ニューリン in the morning: no line of its own): the line its leg arrives at selected, the pin
+  // tapped ringed
+  await pin(page, 's3-0').click();
+  await expect(lineOf(page, 's3-1')).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-selected', 's3-0');
+  await inList(page, lineOf(page, 's3-1'));
+  // the line tapped again: let go
+  await lineTap(page, 's3-1').click();
+  await expect(selectedLines(page)).toHaveCount(0);
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  // a line selected, then the list read on (the line scrolled out of its top): let go, the map following the list again
+  await lineTap(page, 's3-2').click();
+  await expect(map(page)).toHaveAttribute('data-selected', 's3-2');
+  await listToDay(page, 5);
+  await expect(selectedLines(page)).toHaveCount(0);
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-focus', '5');
+});
+
+test('a trip without a map (Seattle, an English guide): 日程 is the list alone, full height: no map box, no map', async ({ page }) => {
+  await gotoTrip(page, 'seattle');
   await expect(tab(page, 'days')).toHaveAttribute('aria-current', 'page');
-  await expect(map(page)).toBeHidden();
-  await expect(page.locator(`dialog[open] [data-line="${s.id}"]`).first()).toBeInViewport();
-});
-
-test('the stub: 地図で見る on a stop’s line opens 地図 on its day, the stop ringed', async ({ page }) => {
-  await gotoTrip(page, 'nz', 'days');
-  const id = stopsOf(nz, 3)[2].id;
-  const line = page.locator(`dialog[open] [data-line="${id}"]`);
-  await line.locator('.ln').click();
-  await line.locator(`[data-on-map="${id}"]`).click();
-  await expect(map(page)).toBeVisible();
-  await expect(map(page)).toHaveAttribute('data-focus', '3');
-  await expect(map(page)).toHaveAttribute('data-selected', id);
-  await expect(map(page).locator(`[data-map-card="${id}"]`)).toBeVisible();
-});
-
-test('a trip without a map (Seattle, an English guide): 「No map for this trip」 in the same tab shape', async ({ page }) => {
-  await gotoTrip(page, 'seattle', 'days');
-  await tab(page, 'map').click();
-  await expect(map(page).locator('[data-map-empty]')).toHaveText('No map for this trip');
-  await expect(map(page)).toHaveAttribute('data-mode', 'none');
-  await expect(map(page).locator('[data-map-day], .locate, [data-map-layers]')).toHaveCount(0);
-  await expect(tab(page, 'map')).toHaveAttribute('aria-current', 'page');
-  await expect(tab(page, 'days')).toBeVisible();
+  await expect(page.locator('dialog[open] [data-trip-tab]')).toHaveText(['日程', '持ち物']);
+  await expect(page.locator('dialog[open] :is([data-trip-map], [data-travel-map], [data-map-empty])')).toHaveCount(0);
+  const [bar, list] = await Promise.all([page.locator('dialog[open] [data-trip-view] .navbar').boundingBox(), listScroller(page).boundingBox()]);
+  expect(list!.y - (bar!.y + bar!.height)).toBeLessThan(4);
+  await expect(page.locator('dialog[open] [data-itinerary="seattle"]')).toBeVisible();
 });
 
 test('Okinawa: the one layer button, its three layers off at first; the campsites on, a camp’s card (✕ back); a nature dot its name', async ({ page }) => {
@@ -187,7 +242,7 @@ test('the locate button refused: denied, a note says where to turn it on (two li
   await expect(locate.locator('.slash')).toHaveCount(1);
 });
 
-test('drawn: a day focused fits its route, 全体 the whole trip; a stop tapped is ringed with the zoom kept', { tag: '@render' }, async ({ page }) => {
+test('drawn: the list’s day fitted (its route), 全体 the whole trip; a stop tapped is ringed with the zoom kept, its line selected; an empty spot lets go', { tag: '@render' }, async ({ page }) => {
   await mapsDrawn(page);
   const net = await fixtureTiles(page);
   const errors: string[] = [];
@@ -200,51 +255,94 @@ test('drawn: a day focused fits its route, 全体 the whole trip; a stop tapped 
   expect((await mapState(page)).stops).toBe(okinawa.places.filter((p) => p.kind === 'stop').length);
   expect((await mapState(page)).legs).toBeGreaterThan(0);
   // 全体: zoomed out past any one day's
-  await map(page).locator('[data-map-day="all"]').click();
+  await all(page).click();
   await expect.poll(async () => (await mapState(page)).focus).toBeNull();
   await mapSettled(page);
   const z0 = (await mapState(page)).zoom!;
+  // the list on the last day (the south's capes): the map fitted to its route
   const day = mapDays(okinawa).at(-1)!;
-  await map(page).locator(`[data-map-day="${day}"]`).click();
+  await listToDay(page, day);
   await expect.poll(async () => (await mapState(page)).zoom!, { timeout: 10_000 }).toBeGreaterThan(z0 + 0.3);
   await mapSettled(page);
+  expect((await mapState(page)).focus).toBe(day);
   const st = stopsOf(okinawa, day);
   const [lng, lat] = (await mapState(page)).center!;
   expect(lng).toBeGreaterThan(Math.min(...st.map((p) => p.lon)) - 0.05);
   expect(lng).toBeLessThan(Math.max(...st.map((p) => p.lon)) + 0.05);
   expect(lat).toBeGreaterThan(Math.min(...st.map((p) => p.lat)) - 0.05);
   expect(lat).toBeLessThan(Math.max(...st.map((p) => p.lat)) + 0.05);
-  // a stop tapped: ringed, its card; the zoom exactly kept
+  // a stop tapped: ringed, its line selected; the zoom exactly kept
   const before = await mapState(page);
   const s = st[Math.floor(st.length / 2)];
   await tapStop(page, s.id);
   await expect(map(page)).toHaveAttribute('data-selected', s.id);
-  await expect(map(page).locator('[data-map-card]')).toContainText(s.name.ja!);
+  await expect(lineOf(page, s.id)).toHaveAttribute('data-selected', '');
   await mapSettled(page);
   const after = await mapState(page);
   expect(after.zoom).toBe(before.zoom);
   expect(after.focus).toBe(day);
-  // an empty spot tapped (left, mid-height): the card closes
-  const box = (await map(page).boundingBox())!;
-  await page.mouse.click(box.x + 8, box.y + box.height / 3);
-  await expect(map(page).locator('[data-map-card]')).toHaveCount(0);
+  // an empty spot tapped: let go, in the list too
+  const spot = await emptySpot(page, okinawa);
+  await page.mouse.click(spot.x, spot.y);
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await expect(selectedLines(page)).toHaveCount(0);
   expect(net.stray).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test('drawn: the map kept across a tab switch (one map, its canvas the same), idle while hidden', { tag: '@render' }, async ({ page }) => {
+// The selected stop is always where it can be seen (the contract: ringed and panned into the map's visible part, the zoom
+// kept), and a pin's line where it can be read.
+test('drawn: a line whose stop is off the zoomed-in map: ringed and panned into the map’s visible part, the zoom kept; a pin tapped: its line in the list’s view', { tag: '@render' }, async ({ page }) => {
+  await mapsDrawn(page);
+  await fixtureTiles(page);
+  await gotoTrip(page, 'okinawa');
+  await mapReady(page);
+  await mapSettled(page);
+  const box = (await map(page).boundingBox())!;
+  /** Inside the part of the map a ringed stop is kept in (whole/engine.ts: 40 px under the top's buttons, 12 left, 40
+   *  right, 20 above the bottom). */
+  const seen = (p: [number, number] | null) => !!p && p[0] >= 12 && p[0] <= box.width - 40 && p[1] >= 40 && p[1] <= box.height - 20;
+  // day 1 (the list's top): zoomed in on its first stop till the stop farthest from it is off the map
+  const st = stopsOf(okinawa, 1), a = st[0];
+  const far = st.reduce((f, p) => (Math.hypot(p.lat - a.lat, p.lon - a.lon) > Math.hypot(f.lat - a.lat, f.lon - a.lon) ? p : f));
+  for (let k = 0; k < 5 && seen(await px(page, far.id)); k++) {
+    const at = (await px(page, a.id))!;
+    await page.mouse.dblclick(box.x + at[0], box.y + at[1]);
+    await mapSettled(page);
+  }
+  expect(seen(await px(page, far.id)), `${far.id} off the zoomed-in map`).toBe(false);
+  const z = (await mapState(page)).zoom;
+  // its line tapped: ringed, brought into view; the zoom kept, the day kept
+  await lineTap(page, far.id).click();
+  await expect(map(page)).toHaveAttribute('data-selected', far.id);
+  await expect.poll(async () => (await mapState(page)).settled && seen(await px(page, far.id)), { timeout: 10_000 }).toBe(true);
+  expect((await mapState(page)).zoom).toBe(z);
+  expect((await mapState(page)).focus).toBe(1);
+  // let go (the line again), the list back at its top (the line under its fold), then the pin tapped: the line selected,
+  // scrolled into the list's view, its details open
+  await lineTap(page, far.id).click();
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await listScroller(page).evaluate((el) => (el.scrollTop = 0));
+  await mapSettled(page);
+  await tapStop(page, far.id);
+  await expect(lineOf(page, far.id)).toHaveAttribute('data-selected', '');
+  await inList(page, lineOf(page, far.id));
+  await expect(page.locator(`dialog[open] [data-more="${far.id}"]`)).toBeVisible();
+});
+
+test('drawn: the map kept across a page switch (one map, its canvas the same), idle while hidden', { tag: '@render' }, async ({ page }) => {
   await mapsDrawn(page);
   await fixtureTiles(page);
   await gotoTrip(page, 'okinawa');
   await mapReady(page);
   await mapSettled(page);
   await map(page).locator('.maplibregl-canvas').evaluate((c) => ((c as unknown as { __mark: number }).__mark = 1));
-  for (const t of ['days', 'pack', 'days']) {
+  for (const t of ['prep', 'pack']) {
     await tab(page, t).click();
     await expect(map(page)).toBeHidden();
     expect((await mapState(page)).active).toBe(false);
   }
-  await tab(page, 'map').click();
+  await tab(page, 'days').click();
   await expect(map(page)).toBeVisible();
   expect(await map(page).locator('.maplibregl-canvas').evaluate((c) => (c as unknown as { __mark?: number }).__mark)).toBe(1);
   const s = await mapState(page);
@@ -254,13 +352,18 @@ test('drawn: the map kept across a tab switch (one map, its canvas the same), id
 });
 
 test('drawn, offline: the map chunk never asked for, a note; back online, drawn with no tiles: the route and a note, never "ready"', { tag: '@render' }, async ({ page, context }) => {
-  await mapsDrawn(page);
   await page.route('https://tiles.openfreemap.org/**', (r) => r.abort('internetdisconnected'));
-  await gotoTrip(page, 'nz', 'days');
+  // NZ's page seen once with the stub (its guide in, no MapLibre chunk asked for), back to the list, then drawn
+  await gotoTrip(page, 'nz');
+  await expect(map(page)).toHaveAttribute('data-mode', 'stub');
+  await page.locator('dialog[open] .navbar:not([inert] .navbar) .back').click();
+  // (its page gone, not sliding out: a trip picked again in its outro is the same page, its stub)
+  await expect(page.locator('dialog[open] [data-trip-view]')).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('e2e.render', 'map'));
   // offline before a map ever drew (no service worker here: the chunk in no cache): a note (no retry: it would fail
   // too), no locate button
   await context.setOffline(true);
-  await tab(page, 'map').click();
+  await pickTrip(page, 'nz');
   await expect(map(page)).toHaveAttribute('data-mode', 'failed');
   await expect(map(page).locator('[data-map-note="offline"]')).toHaveText('地図はオフラインです（ルートのみ表示）');
   await expect(map(page).locator('[data-map-failed]')).toHaveCount(0);

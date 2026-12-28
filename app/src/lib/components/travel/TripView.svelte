@@ -2,8 +2,8 @@
   import type AllDaysMap from './whole/AllDaysMap.svelte';
   import type CampList from './CampList.svelte';
 
-  export type Tab = 'days' | 'map' | 'prep' | 'pack';
-  /** 地図's map and 準備's campsites, through Lazy: the app's already in its chunk (`ready`: a chunk of their own offline
+  export type Tab = 'days' | 'prep' | 'pack';
+  /** 日程's map and 準備's campsites, through Lazy: the app's already in its chunk (`ready`: a chunk of their own offline
    *  would be a load error where the map's offline note goes), the viewer's each its own chunk (`import()`). */
   export interface Parts {
     map: () => Promise<{ default: typeof AllDaysMap }>;
@@ -13,21 +13,22 @@
 
 <script lang="ts">
   // A trip on the unified kit (docs/design.md §Trips, level 2), the app's and the friends' viewer's alike (src/pub/trips
-  // TripShare): its pages under one TabBar, 日程 · 地図 (AllDaysMap: the whole trip; a trip without a map says so there) ·
-  // 準備 · 持ち物 (`pack`: the app's PackList on its store, the viewer's on the share's snapshot), the title bar (‹ the
-  // place, ✕ where there is one) over them all. 日程 is every day on one page (Itinerary: a
-  // boarding pass a day, the line we're heading to lit during the trip, the page opening on it); 準備 the logistics
-  // cards (PrepCard; `prepTop` over them: the viewer's notes), a trip's campsites (Okinawa's: CampList) and the guide's
-  // foot. 日程 and 地図 hand each other a day and a stop (lib/travel/itinerary.ts MapTabProps): 地図 opens on the day
-  // being read (the stub at the top), 地図で見る on a stop opens it on that stop, and the map's 日程で見る comes back to
-  // the stop's line, opened. Back on 日程 from another page, it is where it was left. `tab` is the sheet's (kept while
-  // the app runs). Its private values not in yet (`note` null: offline, or the viewer's never), a line says so, or
-  // `foot` does (the viewer's, under 日程 and 準備: given whether any is locked). `places`: the saved places' layer on
-  // 地図 (the app's alone: the viewer's visitor isn't our user); `readOnly` (the viewer's): 地図 for reference, no locate
-  // button.
+  // TripShare): its pages under one TabBar, 日程 · 準備 · 持ち物 (`pack`: the app's PackList on its store, the viewer's
+  // on the share's snapshot), the title bar (‹ the place, ✕ where there is one) over them all. 日程 is the trip's map
+  // on top (AllDaysMap, the whole trip; a box ≈40% of the height between the bars) over every day on one page under it
+  // (Itinerary: its own scroller, the day headings held under the map; the line we're heading to lit during the trip,
+  // the page opening on it); a trip without a map (Seattle's) the list alone. The map follows the list
+  // (lib/travel/itinerary.ts MapTabProps): the day at the list's top (`viewDay`) and the selected line (`selected`); a
+  // pin tapped selects its line (Itinerary show: scrolled into view, opened), the empty map deselects. The map is made
+  // the first time 日程 shows and kept (KeptPane: hidden on the other pages, never rebuilt). 準備 the logistics cards
+  // (PrepCard; `prepTop` over them: the viewer's notes), a trip's campsites (Okinawa's: CampList) and the guide's foot.
+  // Back on 日程 from another page, it is where it was left. `tab` is the sheet's (kept while the app runs). Its private
+  // values not in yet (`note` null: offline, or the viewer's never), a line says so, or `foot` does (the viewer's, under
+  // 日程 and 準備: given whether any is locked). `places`: the saved places' layer on the map (the app's alone: the
+  // viewer's visitor isn't our user); `readOnly` (the viewer's): the map for reference, no locate button.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Trip } from '#lib/travel/types.ts';
-  import { itinerary, type MapTabProps, guideLocale } from '#lib/travel/itinerary.ts';
+  import { itinerary, guideLocale } from '#lib/travel/itinerary.ts';
   import { privateKeys } from '#lib/travel/tokens.ts';
   import { i18n, t } from '#lib/i18n/index.ts';
   import NavBar from '../ui/NavBar.svelte';
@@ -60,7 +61,7 @@
     prepTop?: Snippet;
     /** Under 日程 and 準備, given whether any value is locked (then the top line is left to it). */
     foot?: Snippet<[boolean]>;
-    /** 地図's saved places (the app's). */
+    /** The map's saved places (the app's). */
     places?: (path: () => [number, number][] | null) => PlacesLayer;
     readOnly?: boolean;
     /** A hike day's トレイル (its trail pushed over this level). */
@@ -75,63 +76,35 @@
   const hasPrep = $derived(trip.logistics.length > 0 || !!trip.camps?.length || !!trip.foot || !!prepTop);
   const items = $derived<{ id: Tab; label: string; icon: IconName }[]>([
     { id: 'days', label: t('travel.tab.days'), icon: 'calendar' },
-    { id: 'map', label: t('travel.tab.map'), icon: 'map' },
     ...(hasPrep ? [{ id: 'prep' as const, label: t('travel.prep'), icon: 'clipboard' as const }] : []),
     { id: 'pack', label: t('travel.tab.pack'), icon: 'backpack' }
   ]);
   const tabName = $derived(items.find((x) => x.id === tab)?.label ?? '');
+  const itin = $derived(itinerary(trip, i18n.locale));
 
   let scroller: HTMLElement | undefined = $state();
   let list: ReturnType<typeof Itinerary> | undefined = $state();
-  /** The day at the top of 日程 (today's, during the trip, till it scrolls). */
+  /** The day at the top of 日程's list (today's, during the trip, till it scrolls): the map's day. */
   let viewDay = $state(untrack(() => todayDay(trip, now) ?? trip.days[0]?.n ?? 1));
+  /** The list's selected line (its stop: the map rings it), or none. */
+  let selected = $state<string | null>(null);
   /** 日程's scroll when another page was picked (null: not left yet; it opens on the lit line). */
   let daysTop = $state<number | null>(null);
-
-  /** What 地図 shows (MapTabProps): the day, the stop, and the way back to 日程. The map is made the first time 地図
-   *  shows and kept (KeptPane: hidden on the other pages, never rebuilt), between the title bar and the tab bar. */
-  let mapDay = $state<number | null>(untrack(() => viewDay));
-  let mapStop = $state<string | null>(null);
   let mapMade = $state(false);
-  const itin = $derived(itinerary(trip, i18n.locale));
-  const mapProps: MapTabProps = $derived({
-    trip,
-    itinerary: itin,
-    day: mapDay,
-    stop: mapStop,
-    onday: (d) => (mapDay = d),
-    onlist: (id) => void toList(id)
-  });
 
-  function leave(id: Tab) {
-    if (tab === 'days' && id !== 'days' && scroller) daysTop = scroller.scrollTop;
-    // (the stop handed over is spent once 地図 is left: 地図で見る on the same stop again rings it again)
-    if (tab === 'map' && id !== 'map') mapStop = null;
-    tab = id;
-  }
-  /** Another page; 地図 on the day being read, 日程 where it was left, the others from their top. */
+  /** Another page: 日程 where it was left, the others from their top. */
   function pickTab(id: Tab) {
     if (id === tab) return;
-    if (id === 'map') ((mapDay = viewDay), (mapStop = null));
-    leave(id);
+    if (tab === 'days' && scroller) daysTop = scroller.scrollTop;
+    tab = id;
     if (id !== 'days') void tick().then(() => scroller?.scrollTo({ top: 0 }));
   }
-  /** 地図で見る: 地図 on the stop. */
-  function toMap(id: string, day: number) {
-    mapDay = day;
-    mapStop = id;
-    leave('map');
-  }
-  /** 日程で見る (the map's): 日程, scrolled to the stop's line, opened. */
-  async function toList(id: string) {
-    leave('days');
-    await tick();
-    list?.show(id);
-  }
+  /** A pin tapped: its line selected, scrolled into view and opened; the empty map: none selected. */
+  const onstop = (id: string | null) => (id ? list?.show(id) : (selected = null));
 
   let pane: { escape(): boolean } | undefined = $state();
-  /** Esc: 地図's stop card closes (true), else the sheet's own Esc. */
-  export const escape = (): boolean => tab === 'map' && !!pane?.escape();
+  /** Esc: on 日程, the map's open card (or its layers) closes (true), else the sheet's own Esc. */
+  export const escape = (): boolean => tab === 'days' && !!pane?.escape();
   /** Its map made (the sheet keeps no map once closed: TravelSheet's `keep`). */
   export const mapped = (): boolean => mapMade;
 </script>
@@ -142,12 +115,22 @@
   </div>
 
   <div class="mid">
-    <div class="scroll sheet-scroll" class:map={tab === 'map'} bind:this={scroller}>
+    {#if hasMap}
+      <div class="map" class:off={tab !== 'days'} data-trip-map>
+        <KeptPane shown={tab === 'days'} bind:made={mapMade}>
+          <Lazy load={parts.map}>
+            {#snippet children(Whole)}<Whole bind:this={pane} {trip} itinerary={itin} day={viewDay} stop={selected} {onstop} active={tab === 'days'} locale={guideLocale(trip, i18n.locale)} {note} {places} {readOnly} />{/snippet}
+          </Lazy>
+        </KeptPane>
+      </div>
+    {/if}
+
+    <div class="scroll sheet-scroll" bind:this={scroller}>
       {#if locked && !foot}<p class="hint" data-locked-hint><Icon name="lock" size={14} /> {t('travel.locked')}</p>{/if}
 
       <div class="pane" data-pane={tab}>
         {#if tab === 'days'}
-          <Itinerary bind:this={list} bind:viewDay {trip} {note} {now} {scroller} at={daysTop} onmap={hasMap ? toMap : null} {ontrail} />
+          <Itinerary bind:this={list} bind:viewDay bind:selected {trip} {note} {now} {scroller} at={daysTop} {ontrail} />
           {@render foot?.(locked)}
         {:else if tab === 'prep'}
           <div class="cards" data-prep>
@@ -165,12 +148,6 @@
         {/if}
       </div>
     </div>
-
-    <KeptPane shown={tab === 'map'} bind:made={mapMade}>
-      <Lazy load={parts.map}>
-        {#snippet children(Whole)}<Whole bind:this={pane} {...mapProps} active={tab === 'map'} locale={guideLocale(trip, i18n.locale)} {note} {places} {readOnly} />{/snippet}
-      </Lazy>
-    </KeptPane>
   </div>
   <TabBar {items} value={tab} label={t('travel.tabs')} attr="trip-tab" onpick={pickTab} />
 </div>
@@ -178,13 +155,17 @@
 <style>
   .trip { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
   .hd { flex: none; position: relative; z-index: 6; background: var(--surface); box-shadow: 0 var(--lip-s) 0 var(--lip); }
+  /* the pages between the bars: a size container, 日程's map a share of its height (no measuring) */
+  .mid { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; container-type: size; }
+  /* 日程's map: ≈40% of that height (200–360px) over the list's scroller, which starts under it (its day headings held
+     there); on the other pages out of the flow and hidden at the same size (the map kept as it was laid out) */
+  .map { flex: none; position: relative; z-index: 3; height: clamp(200px, 40cqh, 360px); box-shadow: 0 var(--lip-s) 0 var(--lip); }
+  .map.off { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
   .scroll { padding-bottom: 24px; }
-  .scroll.map { padding-bottom: 0; }
   .hint { margin: 8px 16px 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--text-soft); }
   .pane { display: grid; grid-template-columns: minmax(0, 1fr); }
   .pane[data-pane='prep'], .pane[data-pane='pack'] { padding: 6px 12px 0; }
   .cards { display: grid; gap: 8px; }
   .sh { margin: 18px 4px 8px; font: 700 var(--fs-body)/1.3 var(--font-ui); }
   .foot { margin: 14px 4px 0; font-size: var(--fs-s); color: var(--text-soft); }
-  .mid { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 </style>

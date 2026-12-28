@@ -2,7 +2,7 @@
 // shows before the network answers. 保存した場所: relaunched with its list's copy on the phone and the relay's answer
 // held, the list, the map's clusters and a row's card all there (the photo links held too); the basemap's
 // TileJSON and tiles held, the clusters still drawn. A trail: its topo tiles and the places' answer held, the route and
-// the saved places near it (the copy) drawn. A trip's map: OpenFreeMap held, its pins and the day's route drawn. Then
+// the saved places near it (the copy) drawn. A trip's map (日程's top): OpenFreeMap held, its pins and the day's route drawn. Then
 // let go, each map takes the network's answer (the tiles in: no 「地図を読み込み中…」 left), and once at rest draws
 // nothing (WebGL draw calls counted: no frame loop while the map is still). WebKit with taps and Chromium.
 import { readFileSync } from 'node:fs';
@@ -118,7 +118,7 @@ test('a trip’s map, OpenFreeMap held (the TileJSON and its tiles): the day’s
   const held = await hold(page, /^https:\/\/tiles\.openfreemap\.org\//);
   await page.goto(`${BASE}/?demo&date=${PINNED_DATE}`);
   await islandUp(page);
-  await openTrip(page, 'nz', 'map');
+  await openTrip(page, 'nz');
   await until(page, '__travelMap', (s) => s.mode === 'ready' && Number(s.legs) > 0);
   await expect(page.locator('dialog[open] [data-travel-map] .maplibregl-canvas').first()).toBeVisible();
   expect(held.count(), 'OpenFreeMap asked for (held)').toBeGreaterThan(0);

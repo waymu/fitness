@@ -391,9 +391,14 @@ night in ten, ≤ one a week, a star every 3–8 s.
 旅行 ([travel.md](travel.md)): `travel/TravelSheet.svelte`. <a id="offline-maps"></a>**Offline maps**:
 `offline/SaveButton`, `travel/OfflineMaps`.
 
-- **The list** (the viewer's too): no tab bar; 共有, ⚙. **A trip:** 日程 · 地図 · 準備 · 持ち物.
-- **日程:** every day on one page, a boarding pass each; a stop shows arrival, place, how we
-  got there, 「泊」, **未予約** in bold; notes, km, sun and maps only on a tap. Each fact once a screen.
+- **The list** (the viewer's too): no tab bar; 共有, ⚙. **A trip:** 日程 · 準備 · 持ち物.
+- **日程:** the trip's map on top (~40% of the page between the bars, 200–360px; it never scrolls away), every day on
+  one page under it; a trip without a map (Seattle) the list alone. A day's heading is its date and weekday
+  (「● 2/11（木）」, held at the list's top; a tap opens its photo, tip and hike facts). One row grid for every line:
+  time · marker (its pin's dot; a hollow ring off the map) · name (its gloss soft) · 「泊」 / **未予約**; events and
+  plan rows smaller on the same grid. No pass card, no how-line, no minutes or km. A tapped line is selected (a tap
+  again lets go, as does scrolling it out of view): its pin ringed, its day focused on the map, its legs' times, notes,
+  sun and Googleマップ under it; a tapped pin selects its line. Each fact once a screen.
 - **Now:** one yuzu line on the stop we're heading to; the page opens on it.
 
 ### Seasonal look

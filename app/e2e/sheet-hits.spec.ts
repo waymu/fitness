@@ -47,18 +47,17 @@ test('けっこんしき’s filter chips and トレイル’s: a 44 × 44 hit e
   await all44(chips);
 });
 
-// (the itinerary has no day strip since 658f3bc97: a day is picked in 地図's foot row)
-test('りょこう’s km | mi and a trip map’s day cells: a 44 × 44 hit each', async ({ page }) => {
+// (no day cells since the map moved to 日程's top: the list's day is the map's; its one control of its own the 全体 pill)
+test('りょこう’s km | mi and the trip map’s 全体 pill: a 44 × 44 hit each', async ({ page }) => {
   await island(page);
   await fromMenu(page, 'travel');
   await page.locator('dialog[open] [data-travel-settings-open]').click();
   await all44(page.locator('dialog[open] [data-units]'));
   await page.locator('dialog[open] [data-nav-back]').click();
   await page.locator('dialog[open] [data-trip="nz"]').click();
-  await page.locator('dialog[open] [data-trip-tab="map"]').click();
-  const days = page.locator('dialog[open] [data-map-day]');
-  await expect(days.first()).toBeVisible();
-  await all44(days);
+  const all = page.locator('dialog[open] [data-travel-map] [data-map-all]');
+  await expect(all).toBeVisible();
+  await all44(all);
 });
 
 // 設定's rows (docs/design.md "Rows"): the information rows (プロフィール, 姿) and the control rows (サウンド's two switches and

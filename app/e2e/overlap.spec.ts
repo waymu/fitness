@@ -11,7 +11,7 @@ import { fromMenu, openKenkou, unfoldMenu } from './hud.ts';
 import { IPHONE, SAFARI_BAR, describe, insets, noOverlaps, overlaps, settle } from './overlap.ts';
 import { fixturePlaces, routePlaces } from './places.ts';
 import { KEY_OF } from './relay.ts';
-import { openTrip } from './trips.ts';
+import { listToDay, openTrip } from './trips.ts';
 
 test.describe('the checker', () => {
   test.use({ viewport: { width: 393, height: 852 } });
@@ -148,11 +148,13 @@ for (const [h, ins] of [[852, IPHONE], [659, SAFARI_BAR]] as const) {
             await expect(v).toHaveAttribute('data-sheet', 'full');
             await clean();
           } else if (s === 'trip map') {
-            await openTrip(page, 'okinawa', 'map');
-            await page.locator('dialog[open] [data-map-day="2"]')[how]();
+            // 日程: the map at the top, the list under it on day 2 (the squares by its stops)
+            await openTrip(page, 'okinawa');
+            await listToDay(page, 2);
+            await expect(page.locator('dialog[open] [data-travel-map]')).toHaveAttribute('data-focus', '2');
             await expect(page.locator('dialog[open] [data-map-place="ok0"]')).toBeVisible();
-            // the title on the bar (its save is 旅行 › 設定's)
-            await expect(page.locator('dialog[open] [data-trip-view] h2')).toHaveText('沖縄 · 地図');
+            // the trip's title on the bar (its save is 旅行 › 設定's)
+            await expect(page.locator('dialog[open] [data-trip-view] .navbar h2')).toHaveText('沖縄');
             await expect(page.locator('dialog[open] [data-offline-save]')).toHaveCount(0);
             await clean();
           } else if (s === 'trip layers') {

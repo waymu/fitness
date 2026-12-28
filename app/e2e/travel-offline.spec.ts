@@ -1,8 +1,8 @@
 // 旅行 › 設定's オフライン地図 (docs/travel.md "Offline"): a row per trip with a map (Seattle has none), each its area's
 // save from there: its size, saving (the bar, 止める: what's in kept, 一部のみ), saved with its date and size, kept on
 // reopening; a save that can't start says why (offline, another saving); the trash asks first (キャンセル keeps it),
-// a gone area's only forgets it. The trip's 地図 has no save pill and its title back; offline, a saved trip's map says
-// 「保存した範囲のみ」. OpenFreeMap from the fixtures (mapTiles.ts), its tiles held while a test looks at the progress.
+// a gone area's only forgets it. The trip's map (日程's top) has no save pill, the title bar the trip's own; offline, a
+// saved trip's map says 「保存した範囲のみ」. OpenFreeMap from the fixtures (mapTiles.ts), its tiles held while a test looks at the progress.
 // The drawn test (@render, Chromium: Playwright's WebKit doesn't route a worker's fetches): offline, the tiles seen
 // forgotten, the map draws from the saved area alone.
 import { existsSync, readFileSync } from 'node:fs';
@@ -20,6 +20,8 @@ const AREA = 'trip-okinawa';
 const FIX = join(import.meta.dirname, 'fixtures', 'travel');
 const CORS = { 'access-control-allow-origin': '*' };
 const hasArea = async (page: Page) => !!(await savedArea(page, AREA)).rec;
+/** The shown level's ‹ (a level sliding out is inert: just after a push, the last one's ‹ is still there). */
+const back = (p: Page) => tripsSheet(p).locator('.navbar:not([inert] .navbar) .nav.back');
 /** The list's ⚙ (設定, a level over it). */
 const gear = (p: Page) => tripsSheet(p).locator('[data-travel-settings-open]');
 
@@ -74,10 +76,11 @@ test('saved from 設定: progress, saved on reopening and offline on the map; th
   await gear(page)[how]();
   await expect(row(page, 'okinawa')).toHaveAttribute('data-offline-state', 'saved');
 
-  // the trip's 地図: its title, no save pill; offline: 「保存した範囲のみ」
-  await tripsSheet(page).locator('.nav.back')[how]();
-  await pickTrip(page, 'okinawa', 'map');
-  await expect(tripsSheet(page).locator('[data-trip-view] h2')).toHaveText('沖縄 · 地図');
+  // the trip's map (日程's top): the trip's title, no save pill; offline: 「保存した範囲のみ」
+  await back(page)[how]();
+  await pickTrip(page, 'okinawa');
+  await expect(tripsSheet(page).locator('[data-travel-map]')).toBeVisible();
+  await expect(tripsSheet(page).locator('[data-trip-view] .navbar h2')).toHaveText('沖縄');
   await expect(tripsSheet(page).locator('[data-offline-save], [data-offline-delete]')).toHaveCount(0);
   await context.setOffline(true);
   await expect(tripsSheet(page).locator('[data-map-note="saved"]')).toHaveText('保存した範囲のみ');
@@ -88,7 +91,7 @@ test('saved from 設定: progress, saved on reopening and offline on the map; th
   // pointer on the banner holding it, then from the keyboard, focused); again, 取り消す focused and the
   // sheet closed with Esc: the banner keeps its time left (never the hold's minute) and as it ends the area's freed, one
   // deletion in all
-  await tripsSheet(page).locator('.nav.back')[how]();
+  await back(page)[how]();
   await gear(page)[how]();
   await act(page, 'okinawa', 'delete')[how]();
   await expect(row(page, 'okinawa')).toHaveAttribute('data-offline-state', 'none');
@@ -193,9 +196,9 @@ test.describe('with the worker', () => {
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 60_000 });
     // (the map once online: MapLibre's chunk kept by the worker, as on the phone)
     await fromMenu(page, 'travel');
-    await pickTrip(page, 'okinawa', 'map');
+    await pickTrip(page, 'okinawa');
     await mapReady(page);
-    await tripsSheet(page).locator('.nav.back').click();
+    await back(page).click();
     await gear(page).click();
     await act(page, 'okinawa', 'save').click();
     await expect(row(page, 'okinawa')).toHaveAttribute('data-offline-state', 'saved', { timeout: 60_000 });
@@ -207,7 +210,7 @@ test.describe('with the worker', () => {
     await page.reload();
     await islandUp(page);
     await fromMenu(page, 'travel');
-    await pickTrip(page, 'okinawa', 'map');
+    await pickTrip(page, 'okinawa');
     // (the screen reaches past the area's rings at z10+: those tiles fail, so the map may say offline too; the note is
     // the saved one either way)
     await expect(tripsSheet(page).locator('[data-travel-map]')).toHaveAttribute('data-mode', /ready|offline/, { timeout: 30_000 });

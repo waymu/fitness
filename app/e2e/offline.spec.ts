@@ -96,7 +96,7 @@ test.describe('offline after a visit', () => {
     await up(page);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 60_000 });
     await fromMenu(page, 'travel');
-    await pickTrip(page, 'nz', 'map');
+    await pickTrip(page, 'nz');
     await mapReady(page);
     const kept = () => page.evaluate(async () => {
       const shell = (await caches.keys()).filter((k) => k.startsWith('island-shell-')).at(-1)!;
@@ -110,7 +110,7 @@ test.describe('offline after a visit', () => {
     await page.reload();
     await up(page);
     await fromMenu(page, 'travel');
-    await pickTrip(page, 'nz', 'map');
+    await pickTrip(page, 'nz');
     await mapReady(page);
     await expect.poll(async () => (await mapState(page)).stops).toBeGreaterThan(0);
     await mapSettled(page);

@@ -1,18 +1,21 @@
 // りょこう (docs/design.md §Trips) on the unified kit: the menu's pill opens the trips' sheet (the island paused under
 // it): the list's boarding passes, no tab bar (coming, then これまで; しまの そら便; the stub 「あと 99 日」 /
 // 「いま 2 日目」, a past trip's 「行ってきた」 stamp; km | mi on ⚙'s 設定 level), a trip (NZ): the title bar, the tab
-// bar (日程 · 地図 · 準備 · 持ち物), 日程's every day on one page (a boarding pass a day, its stub held at the top; a
-// stop's line and its details on a tap; 地図で見る; the line we're heading to lit by the trip's clock, the page opened
-// on it), 地図 on the day being read, 準備's cards (and Okinawa's campsites: the filter, a site's card), reopening into
-// the trip on now, ‹ back and ✕, the pill offline; Seattle's hikes (トレイル's trail in the app). The logic tier: the
-// photos may come late, nothing waits on them. Pictures (SHOTS=<dir>) of each screen, by day and at night.
+// bar (日程 · 準備 · 持ち物), 日程: the trip map fixed at the top (≈ 40% of the page, never scrolled away) and every day
+// on one list under it (a day's heading only its date and weekday, held at the top of the list; one row shape a line,
+// no leg minutes or km; a line's details on a tap; the line we're heading to lit by the trip's clock, the list opened on
+// it; where it was left when back from another page), 準備's cards (and Okinawa's campsites: the filter, a site's card),
+// reopening into the trip on now, ‹ back and ✕, the pill offline; Seattle's hikes (no map box at all; トレイル's trail
+// in the app). The map and the list together (a line ↔ its pin): travel-map.spec. The logic tier: the photos may come
+// late, nothing waits on them. Pictures (SHOTS=<dir>) of each screen.
 import { PINNED_DATE, expect, test, type Page } from './fixtures.ts';
 import { fromMenu, unfoldMenu } from './hud.ts';
 import { islandUp } from './island.ts';
 import { shot } from './shots.ts';
-import { gotoTrips, pickTrip, tripsSheet as sheet } from './trips.ts';
+import { fixtureTiles, gotoTrips, inList, lineTap, listScroller, listToDay, mapReady, mapSettled, mapsDrawn, pickTrip, tripsSheet as sheet } from './trips.ts';
 import { nz } from '../src/lib/travel/trips/nz.ts';
 import { okinawa } from '../src/lib/travel/trips/okinawa.ts';
+import { seattle } from '../src/lib/travel/trips/seattle.ts';
 import { lines } from '../src/lib/components/travel/ledger.ts';
 
 test.use({ viewport: { width: 393, height: 852 } });
@@ -20,10 +23,16 @@ const rows = (p: Page) => sheet(p).locator('[data-trip]');
 const tab = (p: Page, id: string) => sheet(p).locator(`[data-trip-tab="${id}"]`);
 // (the shown level's bar: a popped one fading out is inert)
 const hdr = (p: Page) => p.locator('dialog[open] .navbar:not([inert] .navbar)');
-const scroller = (p: Page) => sheet(p).locator('.scroll');
+const scroller = (p: Page) => listScroller(p);
 const days = (p: Page) => sheet(p).locator('[data-itinerary] section[data-day]');
 /** A line by its id ('s3-2'), or a day's lines (its n). */
-const line = (p: Page, k: string | number) => sheet(p).locator(typeof k === 'number' ? `section[data-day="${k}"] [data-line]` : `[data-line="${k}"]`);
+const line = (p: Page, k: string | number) => sheet(p).locator(typeof k === 'number' ? `section[data-day="${k}"] li[data-line]` : `li[data-line="${k}"]`);
+/** A line's row (its time, marker, name and tag; the subs and details after it). */
+const ln = (p: Page, id: string) => lineTap(p, id);
+/** No leg minutes, no 「発」 time, no km, no 「あと…」 on a line (the user's ask 2026-12-28): what a how-line said. */
+const HOW = /\d+分|\d+時間|発 ·|\d発|\bkm\b|あと\d|いま移動中|次 ·|\d+ ?min\b|\bDrive\b|\bLeave \d/;
+const map = (p: Page) => sheet(p).locator('[data-travel-map]');
+const box = async (l: import('./fixtures.ts').Locator) => (await l.boundingBox())!;
 const gear = (p: Page) => hdr(p).locator('[data-travel-settings-open]');
 const list = (p: Page) => sheet(p).locator('[data-trip-list]');
 const tripIds = (p: Page) => rows(p).evaluateAll((els) => els.map((e) => [e.getAttribute('data-trip'), e.getAttribute('data-phase')]));
@@ -140,17 +149,20 @@ test('単位は設定に: km | mi kept on this phone, none in the title bar', as
   await expect(sheet(page).locator('[data-units]')).toHaveCount(0);
 });
 
-test('Okinawa (over): 日程 地図 準備 持ち物; every day on one page from its top; 準備: the cards, then the campsites (one criterion at a time, a site’s card)', async ({ page }) => {
+test('Okinawa (over): 日程 準備 持ち物; the map over every day, the list from its top; 準備: the cards, then the campsites (one criterion at a time, a site’s card)', async ({ page }) => {
   await gotoTrips(page, PINNED_DATE);
   await pickTrip(page, 'okinawa');
-  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '地図', '準備', '持ち物']);
+  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '準備', '持ち物']);
+  await expect(map(page)).toBeVisible();
   // a past trip: every day, from the top, nothing lit
   await expect(days(page)).toHaveCount(okinawa.days.length);
   expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(0);
   await expect(sheet(page).locator('[data-now]')).toHaveCount(0);
   await expect(line(page, 1)).toHaveCount(lines(okinawa, okinawa.days[0]).length);
-  // the airport bus: its timetable's hour, not the road's free-flow minutes; the night's camp 泊, booked
-  await expect(line(page, 's1-1').locator('.how')).toHaveText('09:40発 · バス 1時間');
+  // one row shape: the time, the name, its gloss after 「 — 」; never how we got there (the airport bus's 「09:40発 · バス
+  // 1時間」 was); the night's camp 泊, booked
+  await expect(ln(page, 's1-3')).toHaveText(/^\s*11:55\s*キングタコス金武町\s*(—\s*)?タコライス\s*$/);
+  for (const id of ['s1-1', 's1-2', 's1-3', 's1-7']) await expect(ln(page, id)).not.toHaveText(HOW);
   await expect(line(page, 's1-7').locator('[data-stay]')).toHaveText('泊');
   await expect(line(page, 's1-7').locator('[data-unbooked]')).toHaveCount(0);
 
@@ -180,25 +192,34 @@ test('Okinawa (over): 日程 地図 準備 持ち物; every day on one page from
   await expect(sheet(page).locator('[data-pane="prep"]')).toBeVisible();
 });
 
-test('Seattle (over, English only): 日程 地図 (none to show) 持ち物; a colour a day; a hike day’s figures under its heading, its photo, level, facts and its trail pushed on a tap', async ({ page }) => {
+test('Seattle (over, English only): 日程 持ち物, the list alone at full height (no map box); a colour a day; a hike day’s heading opens its figures, photo, level, facts and its trail pushed on a tap', async ({ page }) => {
   await gotoTrips(page, PINNED_DATE);
   await pickTrip(page, 'seattle');
-  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '地図', '持ち物']);
+  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '持ち物']);
+  // nothing to draw: no map box, no empty-map note; the list from the title bar down to the tab bar
+  await expect(sheet(page).locator('[data-trip-map], [data-travel-map], [data-map-empty]')).toHaveCount(0);
+  const [bar, list, tabs] = await Promise.all([box(hdr(page)), box(scroller(page)), box(sheet(page).locator('[data-trip-view] .tabbar'))]);
+  expect(list.y - (bar.y + bar.height)).toBeLessThan(4);
+  expect(Math.abs(list.y + list.height - tabs.y)).toBeLessThan(4);
   await expect(days(page)).toHaveCount(18);
   const dc = (n: number) => sheet(page).locator(`section[data-day="${n}"]`).evaluate((el) => getComputedStyle(el).getPropertyValue('--dc'));
   expect(await dc(1)).not.toBe(await dc(2));
   const day2 = sheet(page).locator('section[data-day="2"]');
-  await expect(day2.locator('.hike')).toContainText('9.8');
   await expect(day2.locator('[data-day-tip]')).toHaveCount(0);
-  // the drive's hour is the leg's now, not the row's words; the list's own words in the guide's English, never a mix
-  await expect(line(page, 'r5-1').locator('.how')).toHaveText('Leave 8:30 · Drive 1 h');
-  await expect(sheet(page).locator('[data-day-head="10"]')).toHaveText(/Sat, Jul 11\s*Day 10\s*The Enchantments/);
-  await expect(day2.locator('.hike')).toContainText(' up · ');
-  // a heading with details is a button, and the button itself carries the day's name (its parts are hidden)
-  await expect(day2.locator('[data-day-head="2"]')).toHaveAccessibleName(/^Day 2 .+/);
+  // a heading is the date and weekday alone, in the guide's English (never a mix), no title, no Day n; a line no drive
+  // (the specs can't load the app's i18n: the dates written out, checked against the trip's own)
+  expect([seattle.days[1].date, seattle.days[9].date]).toEqual(['2026-07-03', '2026-07-11']);
+  await expect(sheet(page).locator('[data-day-head="2"]')).toHaveText('Fri, Jul 3');
+  await expect(sheet(page).locator('[data-day-head="10"]')).toHaveText('Sat, Jul 11');
+  await expect(ln(page, 'r5-1')).not.toHaveText(HOW);
+  // a heading with details is a button named by its date; its details: the hike's figures first
+  await expect(day2.locator('[data-day-head="2"]')).toHaveAccessibleName('Fri, Jul 3');
   await expect(day2.locator('[data-day-head="2"]')).toHaveAttribute('aria-expanded', 'false');
   await day2.locator('[data-day-head="2"]').click();
+  await expect(day2.locator('[data-day-head="2"]')).toHaveAttribute('aria-expanded', 'true');
   const tip = day2.locator('[data-day-tip="2"]');
+  await expect(tip.locator('.hike')).toContainText('9.8');
+  await expect(tip.locator('.hike')).toContainText(' up · ');
   await expect(tip.locator('img')).toHaveCount(1);
   await expect(tip.locator('.sticker')).toHaveText('Moderate');
   await expect(tip).toContainText('Granite Falls, WA');
@@ -211,76 +232,78 @@ test('Seattle (over, English only): 日程 地図 (none to show) 持ち物; a co
   await expect(tip).toBeVisible();
 });
 
-test('NZ before the trip: every day on one page, a boarding pass each; a stop’s details; 地図で見る and back by 日程で見る; 地図 on the day being read; 日程 where it was left; 準備; ‹ back', async ({ page }) => {
+test('NZ before the trip: the map at the top of 日程, every day on the list under it; a day’s heading its date alone; one row shape; a line’s details; 日程 where it was left; the map follows the day read; 準備; ‹ back', async ({ page }) => {
   // the map's stub (its stops as buttons: travel-map.spec draws it)
   await page.addInitScript(() => localStorage.setItem('e2e.render', 'none'));
   await gotoTrips(page, PINNED_DATE);
   await pickTrip(page, 'nz');
-  await expect(hdr(page).locator('h2')).toContainText('ニュージーランド');
-  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '地図', '準備', '持ち物']);
+  await expect(hdr(page).locator('h2')).toHaveText('ニュージーランド');
+  await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '準備', '持ち物']);
   await expect(tab(page, 'days')).toHaveAttribute('aria-current', 'page');
+  // the map pane right under the title bar, ≈ 40% of the page between the bars (200–360 px), the list right under it
+  // down to the tab bar
+  const pane = sheet(page).locator('[data-trip-map]');
+  await expect(pane.locator('[data-travel-map]')).toBeVisible();
+  const [bar, mp, list, tabs] = await Promise.all([box(hdr(page)), box(pane), box(scroller(page)), box(sheet(page).locator('[data-trip-view] .tabbar'))]);
+  const area = tabs.y - (bar.y + bar.height);
+  expect(Math.abs(mp.y - (bar.y + bar.height))).toBeLessThan(4);
+  expect(mp.height).toBeGreaterThanOrEqual(200);
+  expect(mp.height).toBeLessThanOrEqual(360);
+  expect(Math.abs(mp.height - Math.min(360, Math.max(200, area * 0.4)))).toBeLessThan(8);
+  expect(Math.abs(list.y - (mp.y + mp.height))).toBeLessThan(4);
+  expect(Math.abs(list.y + list.height - tabs.y)).toBeLessThan(4);
   await expect(days(page)).toHaveCount(nz.days.length);
-  // the stub: ● the date, n日目, the title (the date in ink, the day's colour the dot's alone)
+  // a day's heading: its date and weekday alone (no title, no n日目), named so
   const head3 = sheet(page).locator('[data-day-head="3"]');
-  await expect(head3).toHaveText(/2\/13（土）\s*3日目\s*マーケット、そして南へ/);
-  // (its parts hidden from the reader: the heading carries the day's name)
-  await expect(sheet(page).locator('section[data-day="3"] h2')).toHaveAccessibleName('3日目 2/13（土） マーケット、そして南へ');
-  // the day's lines: a stop's arrival and how we got there (「発」 on the first leg only), each fact once
+  expect(nz.days[2].date).toBe('2027-02-13');
+  await expect(head3).toHaveText('2/13（土）');
+  await expect(sheet(page).locator('section[data-day="3"] h2')).toHaveAccessibleName('2/13（土）');
+  await expect(sheet(page).locator('[data-itinerary]')).not.toContainText('3日目');
+  // the day's lines, each fact once; one row: the time, the name (the stay's 泊 未予約), never how we got there
   expect(await line(page, 3).evaluateAll((els) => els.map((e) => e.getAttribute('data-line')))).toEqual(lines(nz, nz.days[2]).map((l) => l.id));
   expect(lines(nz, nz.days[2]).map((l) => l.id)).toEqual(['s3-1', 's3-2', 's3-3']);
-  await expect(line(page, 's3-1').locator('.how')).toHaveText('07:35発 · 車 19分');
-  await expect(line(page, 's3-2').locator('.how')).toHaveText('車 2時間31分');
-  await expect(line(page, 's3-2').locator('.sub')).toHaveText(/12:15\s*洞窟ツアー/);
+  await expect(ln(page, 's3-1')).toHaveText(/^\s*08:00\s*パーネル・ファーマーズマーケット\s*$/);
+  await expect(ln(page, 's3-2')).toHaveText(/^\s*11:55\s*ワイトモ鍾乳洞\s*$/);
+  await expect(ln(page, 's3-3')).toHaveText(/^\s*16:10\s*ニュープリマス\s*泊\s*未予約\s*$/);
+  for (const k of [1, 2, 3, 4, 5, 6]) for (const r of await line(page, k).locator(':scope > .ln').all()) await expect(r).not.toHaveText(HOW);
+  // an event under its stop: the same row's time and text
+  await expect(line(page, 's3-2').locator('.sub')).toHaveText(/^\s*12:15\s*洞窟ツアー\s*$/);
   await expect(line(page, 's3-3').locator('[data-stay]')).toHaveText('泊未予約');
   const day3 = sheet(page).locator('section[data-day="3"]');
   for (const hidden of ['193', '日没', '09:15']) await expect(day3).not.toContainText(hidden);
-  // a stop's details on a tap: the later leg, the note, km, then 地図で見る and Googleマップ
-  await line(page, 's3-2').locator('.ln').click();
+  // a line's details on a tap: the leg's start, the note, Googleマップ; no km, no 地図で見る
+  await ln(page, 's3-2').click();
+  await expect(line(page, 's3-2')).toHaveAttribute('data-selected', '');
+  await expect(ln(page, 's3-2')).toHaveAttribute('aria-expanded', 'true');
   const more = sheet(page).locator('[data-more="s3-2"]');
-  await expect(more).toContainText('09:15パーネルを出発');
+  await expect(more).toContainText(/09:15\s*パーネルを出発/);
   await expect(more).toContainText('ツアーは事前予約');
-  await expect(more).toContainText('193 km');
+  await expect(more).not.toContainText('km');
   await expect(more.locator('a')).toHaveAttribute('target', '_blank');
+  await expect(sheet(page).locator('[data-on-map], [data-map-go], [data-map-day]')).toHaveCount(0);
   // the day holding an open line is drawn in full (never content-visibility'd away); the days below are lazy
   await expect(day3).not.toHaveClass(/lazy/);
   await expect(sheet(page).locator('section[data-day="6"]')).toHaveClass(/lazy/);
-  await more.locator('[data-on-map="s3-2"]').click();
-  const map = sheet(page).locator('[data-travel-map]');
-  await expect(map).toHaveAttribute('data-focus', '3');
-  await expect(map).toHaveAttribute('data-selected', 's3-2');
-  await expect(hdr(page).locator('h2')).toContainText('地図');
-  // its card's 日程で見る: back to the stop's line, opened, in view
-  await map.locator('[data-map-card="s3-2"] [data-map-go]').click();
-  await expect(tab(page, 'days')).toHaveAttribute('aria-current', 'page');
-  await expect(sheet(page).locator('[data-more="s3-2"]')).toBeInViewport();
-  // 地図で見る on the same stop again rings it again, after the map's own pick (and its 日程で見る) in between
-  await more.locator('[data-on-map="s3-2"]').click();
-  await expect(map).toHaveAttribute('data-selected', 's3-2');
-  await map.locator('[data-pin="s3-3"]').click();
-  await expect(map).toHaveAttribute('data-selected', 's3-3');
-  await map.locator('[data-map-card="s3-3"] [data-map-go]').click();
-  await expect(sheet(page).locator('[data-more="s3-3"]')).toBeInViewport();
-  await line(page, 's3-2').locator('.ln').click();
-  await more.locator('[data-on-map="s3-2"]').click();
-  await expect(map).toHaveAttribute('data-selected', 's3-2');
-  await map.locator('[data-map-card="s3-2"] [data-map-go]').click();
-  await expect(sheet(page).locator('[data-more="s3-2"]')).toBeInViewport();
-  // 準備 and back to 日程: where it was left
+  // 準備 and back to 日程: where it was left, the line still selected, the map still on it
+  const left = await scroller(page).evaluate((el) => el.scrollTop);
   await tab(page, 'prep').click();
+  await expect(map(page)).toBeHidden();
   await tab(page, 'days').click();
+  await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBe(left);
   await expect(line(page, 's3-2')).toBeInViewport();
-  // day 5 read (its stub held at the top of the page: sticky inside its card), then 地図: day 5
-  const top = await scroller(page).evaluate((el) => el.getBoundingClientRect().top);
-  await scroller(page).evaluate((el) => {
-    const s = el.querySelector<HTMLElement>('section[data-day="5"]')!;
-    el.scrollTop += s.getBoundingClientRect().top - el.getBoundingClientRect().top + 200;
-  });
-  await expect.poll(() => sheet(page).locator('section[data-day="5"] .dh').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(Math.round(top));
-  await tab(page, 'map').click();
-  await expect(map).toHaveAttribute('data-focus', '5');
-  await expect(map).toHaveAttribute('data-selected', '');
+  await expect(line(page, 's3-2')).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-selected', 's3-2');
+  // day 5 read (its heading held at the top of the list, under the map, which stays where it is): the line scrolled
+  // away let go, the map on day 5
+  await listToDay(page, 5, 200);
+  await expect.poll(() => sheet(page).locator('section[data-day="5"] .dh').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(Math.round(list.y));
+  expect((await box(pane)).y).toBe(mp.y);
+  await expect(line(page, 's3-2')).not.toHaveAttribute('data-selected');
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-focus', '5');
   // 準備: a card opens to its lists; the demo's trip note fills the private values
   await tab(page, 'prep').click();
+  await expect(hdr(page).locator('h2')).toHaveText('ニュージーランド · 準備');
   const card = sheet(page).locator('[data-card="flights"]');
   await card.locator('.tog').click();
   await expect(card).toHaveAttribute('data-open', 'true');
@@ -294,7 +317,7 @@ test('NZ before the trip: every day on one page, a boarding pass each; a stop’
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 });
 
-test('inside a trip: on now first; 日程 opens on the stop we are heading to, the one line lit, the ones before it quiet (the trip’s clock)', async ({ page }) => {
+test('inside a trip: on now first; 日程 opens on the stop we are heading to, the one line lit (no status words), the ones before it quiet, the map on today (the trip’s clock)', async ({ page }) => {
   // Feb 13, 10:30 in Tokyo = 14:30 in Auckland: NZ's day 3, on the road from Waitomo to New Plymouth
   await gotoTrips(page, '2027-02-13T10:30');
   // during a trip, the pill opens straight into it
@@ -303,12 +326,15 @@ test('inside a trip: on now first; 日程 opens on the stop we are heading to, t
   await expect(lit).toHaveCount(1);
   await expect(lit).toHaveAttribute('data-line', 's3-3');
   await expect(lit).toHaveAttribute('data-now', 'moving');
-  await expect(lit.locator('.how')).toHaveText('いま移動中 · あと1時間40分 · 181 km');
-  // the page opened on it: a third of the way down
+  // its band alone says so: the row as any other (no 「いま移動中 · あと1時間40分 · 181 km」)
+  await expect(lit.locator(':scope > .ln')).toHaveText(/^\s*16:10\s*ニュープリマス\s*泊\s*未予約\s*$/);
+  // the list opened on it: a third of the way down the list (under the map), the map on day 3, nothing selected
   await expect.poll(async () => {
-    const y = (await lit.boundingBox())!.y;
-    return y > 852 * 0.2 && y < 852 * 0.5;
+    const [y, l] = [(await lit.boundingBox())!.y, (await scroller(page).boundingBox())!];
+    return y > l.y + l.height * 0.15 && y < l.y + l.height * 0.5;
   }).toBe(true);
+  await expect(map(page)).toHaveAttribute('data-focus', '3');
+  await expect(map(page)).toHaveAttribute('data-selected', '');
   await expect(line(page, 's3-2')).toHaveClass(/past/);
   await expect(line(page, 's2-1')).toHaveClass(/past/);
   await expect(line(page, 's4-1')).not.toHaveClass(/past/);
@@ -327,17 +353,17 @@ test('NZ: the eve’s flight out (Tokyo’s 18:30) lit, 前日 over its time, th
   const lit = line(page, 'r1-0');
   await expect(lit).toHaveAttribute('data-now', 'here');
   await expect(lit.locator('.t small')).toHaveText('前日');
-  await expect(lit.locator('.how')).toHaveText('いま');
-  await expect(lit).toBeInViewport();
+  await expect(ln(page, 'r1-0')).not.toContainText('いま');
+  await inList(page, lit);
 });
 
-test('NZ day 4, 00:30: 次 on the trailhead, its time to go', async ({ page }) => {
+test('NZ day 4, 00:30: the trailhead next, lit with no words', async ({ page }) => {
   // Feb 14, 00:30 in Auckland = Feb 13, 20:30 in Tokyo
   await gotoTrips(page, '2027-02-13T20:30');
   await expect(sheet(page).locator('[data-trip-view="nz"]')).toBeVisible();
   await expect(sheet(page).locator('[data-now]')).toHaveCount(1);
   await expect(line(page, 's4-1')).toHaveAttribute('data-now', 'next');
-  await expect(line(page, 's4-1').locator('.how')).toHaveText('次 · あと3時間');
+  await expect(ln(page, 's4-1')).toHaveText(/^\s*03:30\s*マンゴレイ・トラック登山口\s*$/);
   await expect(line(page, 's3-3')).toHaveClass(/past/);
 });
 
@@ -387,52 +413,47 @@ test('a guide offline: 読み込めませんでした and もう一度 under the
   await context.setOffline(false);
 });
 
+// (the maps drawn on the fixture tiles: Okinawa's corner has a basemap, NZ's routes and pins draw on the bare sea)
 test.describe('pictures', () => {
   test.skip(!process.env.SHOTS, 'SHOTS=<dir> only');
-  const toDay = (p: Page, n: number, by = 0) =>
-    scroller(p).evaluate((el, [n, by]) => {
-      const s = el.querySelector<HTMLElement>(`section[data-day="${n}"]`)!;
-      el.scrollTop += s.getBoundingClientRect().top - el.getBoundingClientRect().top + by;
-    }, [n, by] as const).then(() => frames(p));
+  test.beforeEach(async ({ page }) => {
+    await mapsDrawn(page);
+    await fixtureTiles(page);
+  });
   /** A frame's turn (the page's own polling): a lazy day (content-visibility) jumped to is drawn the frame after. */
   const frames = (p: Page) => p.waitForFunction(() => true, null, { polling: 'raf' });
-  for (const [tod, hour] of [['day', '12:00'], ['night', '21:30']] as const) {
-    test(`every screen, ${tod}`, async ({ page }) => {
-      await gotoTrips(page, `2026-11-04T${hour}`);
-      await shot(page, `01-list-${tod}`);
-      await pickTrip(page, 'nz');
-      await shot(page, `02-nz-top-${tod}`);
-      await toDay(page, 3, 140);
-      await shot(page, `02b-nz-middle-${tod}`);
-      await line(page, 's3-2').locator('.ln').click();
-      await line(page, 's3-2').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await frames(page);
-      await shot(page, `02c-nz-expanded-${tod}`);
-      await tab(page, 'prep').click();
-      await shot(page, `03-nz-prep-${tod}`);
-      await tab(page, 'map').click();
-      await shot(page, `04-nz-map-${tod}`);
-      await tab(page, 'pack').click();
-      await shot(page, `06-nz-pack-${tod}`);
-      await sheet(page).locator('[data-pack-edit]').click();
-      await sheet(page).locator('[data-pack-acts="nz-0-2"]').click();
-      await shot(page, `06b-nz-pack-edit-${tod}`);
-      await page.keyboard.press('Escape');
-    });
-  }
-  test('inside the NZ trip, on the road (day 3)', async ({ page }) => {
+  const still = async (p: Page) => (await mapReady(p), await mapSettled(p), await frames(p));
+  test('NZ before the trip: 日程 from its top; a line selected; 準備; 持ち物', async ({ page }) => {
+    await gotoTrips(page, PINNED_DATE);
+    await shot(page, '01-list');
+    await pickTrip(page, 'nz');
+    await still(page);
+    await shot(page, '02-nz-top');
+    await ln(page, 's3-2').click();
+    await line(page, 's3-2').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await still(page);
+    await shot(page, '03-nz-selected');
+    await tab(page, 'prep').click();
+    await shot(page, '05-nz-prep');
+    await tab(page, 'pack').click();
+    await shot(page, '06-nz-pack');
+  });
+  test('inside the NZ trip, on the road (day 3), the line lit', async ({ page }) => {
     await gotoTrips(page, '2027-02-13T10:30');
-    await expect(sheet(page).locator('[data-now]')).toBeInViewport();
-    await shot(page, '02n-nz-now');
+    await inList(page, sheet(page).locator('[data-now]'));
+    await still(page);
+    await shot(page, '04-nz-now');
   });
   test('Okinawa and Seattle', async ({ page }) => {
     await gotoTrips(page, PINNED_DATE);
     await pickTrip(page, 'okinawa');
+    await still(page);
     await shot(page, '07-okinawa');
     await hdr(page).locator('.back').click();
     await pickTrip(page, 'seattle');
     await shot(page, '08-seattle');
-    await toDay(page, 11, -60);
+    await listToDay(page, 11, -60);
+    await frames(page);
     await shot(page, '08b-seattle-middle');
   });
 });
