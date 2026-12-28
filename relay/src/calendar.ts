@@ -13,6 +13,7 @@ import {
 import { newShareId, shareExp, type SharePreset, type ShareRow } from '../../app/src/lib/contract/share.ts';
 import { randomHex } from '../../app/src/lib/contract/hex.ts';
 import { fail, inserted, iso, jsonOf, type Rec, type Sql } from './sql.ts';
+import { isRec } from '../../app/src/lib/contract/guards.ts';
 
 /** The tables (storeSchema.ts MIGRATIONS step 22): a calendar a row; a member's marks in it a row (CalRow JSON). */
 export const CAL_TABLES = [
@@ -229,7 +230,8 @@ export class CalCore {
   /** The backup's rows: `cal` `[id, title, monthsJSON, membersJSON, by, at, upd, optsJSON]`, `cal_mark` `[cal,
    *  member, marksJSON, at]`. */
   dumpRows(): { cal: unknown[][]; cal_mark: unknown[][] } {
-    const cal = this.io.sql.exec<CalCols>(`SELECT ${COLS} FROM cal ORDER BY at, id`).toArray().map((r) => [r.id, r.title, r.months, r.members, r.by, r.at, r.upd, r.opts]);
+    // (the options as read: a row from before them, `{}`, written out whole)
+    const cal = this.io.sql.exec<CalCols>(`SELECT ${COLS} FROM cal ORDER BY at, id`).toArray().map((r) => [r.id, r.title, r.months, r.members, r.by, r.at, r.upd, JSON.stringify(defOf(r).opts)]);
     const cal_mark = this.io.sql.exec<{ cal: string; member: string; marks: string; at: string }>('SELECT cal, member, marks, at FROM cal_mark ORDER BY cal, member').toArray().map((r) => [r.cal, r.member, r.marks, r.at]);
     return { cal, cal_mark };
   }
@@ -242,8 +244,11 @@ export class CalCore {
     const out = { cal: 0, cal_mark: 0, skipped: 0 };
     for (const r of rows.cal ?? []) {
       const [id, title, months, members, by, at, upd, opts] = Array.isArray(r) ? (r as unknown[]) : [];
-      const ms = jsonOf(months), mb = jsonOf(members), op = opts === undefined ? undefined : jsonOf(opts);
-      const d = calDraftOf({ title, months: ms, members: mb, opts: op });
+      // (no options, a dump from before them, or `{}`, a row from before them dumped as it was: a 予定調整 one; options
+      // there but no object: the row skipped, never read as one friends may mark)
+      const op = opts === undefined ? undefined : jsonOf(opts);
+      const ms = jsonOf(months), mb = jsonOf(members);
+      const d = opts !== undefined && !isRec(op) ? { problem: 'opts' } : calDraftOf({ title, months: ms, members: mb, opts: isRec(op) && op.type === undefined ? undefined : op });
       const ids = Array.isArray(mb) ? mb.map((x) => (x as { id?: unknown })?.id) : [];
       const avail = !('problem' in d) && d.opts.type === 'avail';
       // (an `avail` one's member as the relay made it: one, its name kept)

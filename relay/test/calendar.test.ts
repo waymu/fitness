@@ -358,6 +358,24 @@ describe('the backup’s rows', () => {
   });
 });
 
+describe('the backup’s rows of a calendar from before the options', () => {
+  it('a row still `{}` (made before 2026-12-28, never edited) dumps its options whole and loads back with its marks; options that aren’t an object skip the row', () => {
+    const { cal } = made();
+    mark(cal.id, cal.members[0].id, [['2026-12-01', 'o']]);
+    db.sql.exec("UPDATE cal SET opts = '{}'");
+    const d = store.cal.dumpRows();
+    expect(d.cal[0][7]).toBe(JSON.stringify(POLL));
+    const raw = d.cal.map((r) => [...r.slice(0, 7), '{}']);
+    const fresh = storeOf(memSql(), () => now);
+    expect(fresh.load({ rows: { cal: raw, cal_mark: d.cal_mark } })).toMatchObject({ ok: true, cal: 1, cal_mark: 1, skipped: 0 });
+    expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: cal.id }, 0)).toMatchObject({ ok: true, cal: { opts: POLL }, marks: { [cal.members[0].id]: { '2026-12': row('o', 31) } } });
+    for (const bad of [null, 'nope', '"avail"', '[]']) {
+      const other = storeOf(memSql(), () => now);
+      expect(other.load({ rows: { cal: d.cal.map((r) => [...r.slice(0, 7), bad]) } }), String(bad)).toMatchObject({ ok: true, cal: 0, skipped: 1 });
+    }
+  });
+});
+
 describe('空き予定 (`avail`): one row, ours; its link only shows it', () => {
   it('made with its one member (whatever members the draft names), its options kept; listed and read with them', () => {
     const { cal, share } = made(KEY_B, { opts: AVAIL, members: [{ name: 'ignored' }, { name: 'too' }] });

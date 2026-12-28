@@ -33,7 +33,7 @@
     </div>
     <img class="bf right" src={fish.fishSrc(seeds[1], false)} alt="" />
   </header>
-  <main class="paper"><AvailBoard {sync} {fish} bind:month /></main>
+  <div class="paper"><AvailBoard {sync} {fish} bind:month /></div>
   <footer class="foot">
     <LangSwitch />
     <p class="post" aria-hidden="true">ビキニ<br />タウン</p>
