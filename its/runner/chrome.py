@@ -1188,6 +1188,84 @@ def _reuse(url, ua, where, jar_text=''):
     logs.public('probe_reuse', how=where, ok=int(bool(check)), outcome=opened, status=status, why=to, jar_status=jar_status)
 
 
+PROBE_GAP_SEC = 4      # between the dry run's requests (not inside the booking chain: steps 3-6 go back to back)
+PROBE_MONTHS = 3
+
+
+def _dry_run(url, ua, jar, where='remote'):
+    """its-probe.yml `dryrun`: read-only on the live site, with the production functions and the handed-over session.
+    Each of the next PROBE_MONTHS months through calendar_select: its cells read two ways (calendar_cells, any shape;
+    _date_css_class, the scanner's), the coverage, the classes, the bookable dates. Then the soonest open date at any
+    facility: _open_calendar_session, _select_date (the hotel list), and book_one_hotel(dry_run=True) on its first
+    facility, which stops before step 7 (the hold). Public: counts and codes; the dates, classes and names private."""
+    import logs
+    from datetime import timedelta
+    for path, text in ((bh.CALENDAR_COOKIES, jar), (bh.USER_AGENT_CACHE, ua + '\n' if ua else ''),
+                       (CALENDAR_URL_CACHE, url + '\n')):
+        if text:
+            with open(path, 'w') as f:
+                f.write(text)
+    today = bh.tokyo_today()
+    firsts, m = [], today.replace(day=1)
+    for _ in range(PROBE_MONTHS):
+        firsts.append(m.isoformat())
+        m = (m + timedelta(days=32)).replace(day=1)
+    open_dates, classes = [], {}
+    with bh.session_jar('dryrun') as (jar_file, c):
+        bh.seed_jar(jar_file)
+        st, body, _loc = c('GET', url, retry=False)
+        csrf, s_param = bh.ex(body, bh._CSRF_RE), bh.ex(body, bh._S_RE)
+        if st != 200 or not s_param:
+            logs.public('probe_dryrun', how=where, outcome='no_calendar', status=st)
+            return
+        for n, first in enumerate(firsts):
+            time.sleep(PROBE_GAP_SEC)
+            st, b, _ = bh._calendar_select(c, csrf, s_param, first, url)
+            cells = {d: k for d, k in bh.calendar_cells(b).items() if d[:7] == first[:7]}
+            read = {d: bh._date_css_class(b, d) for d in cells}
+            match = sum(1 for d in cells if read[d] and read[d] == cells[d])
+            hist = {}
+            for d in cells:
+                key = 'c_' + bh.cell_category(read[d] or cells[d])
+                hist[key] = hist.get(key, 0) + 1
+            bookable = sorted(d for d in cells if d >= today.isoformat() and bh.is_available(read[d]))
+            open_dates += bookable
+            classes.update(read)
+            log(f'Dry run month {first[:7]}: status {st}, rendered {bh._month_rendered(st, b)}, {len(cells)} cells, '
+                f'{match} read alike, classes {sorted(set(cells.values()))}, bookable {bookable}; '
+                f'unread by the scanner: {[d for d in cells if cells[d] and not read[d]][:5]}')
+            logs.public('probe_month', how=where, n=n, status=st, rendered=int(bh._month_rendered(st, b)),
+                        cells=len(cells), read=sum(1 for d in cells if read[d]), match=match,
+                        bookable=len(bookable), **hist)
+        if not open_dates:
+            logs.public('probe_dryrun', how=where, outcome='nothing_open', reached='none')
+            return
+        date = open_dates[0]
+        tag, label = '[dryrun]', 'dryrun'
+        time.sleep(PROBE_GAP_SEC)
+        opened, auth, s_param = bh._open_calendar_session(c, jar_file, url, date, tag, label)
+        if opened != 'ok':
+            logs.public('probe_dryrun', how=where, outcome=f'open_{opened}', reached='step1')
+            return
+        time.sleep(PROBE_GAP_SEC)
+        picked, hotels, auth = bh._select_date(c, date, auth, s_param, tag, label)
+        log(f'Dry run {date}: hotel list {picked}: {[name for _, name in hotels]}')
+        if picked != 'ok' or not hotels:
+            logs.public('probe_dryrun', how=where, outcome=f'select_{picked}', reached='step2', hotels=len(hotels))
+            return
+        hotel_id, hotel = hotels[0]
+        time.sleep(PROBE_GAP_SEC)
+        reached = ['step2']
+        result = bh.book_one_hotel(tag, c, date, s_param, auth, hotel_id, hotel, guests=bh.NUM_GUESTS,
+                                   dry_run=True, reached=reached)
+        steps = [r for r in reached if r.startswith('step')]
+        rooms = next((int(r[6:]) for r in reached if r.startswith('rooms_')), 0)
+        log(f'Dry run {date} at {hotel} (cell class {classes.get(date)!r}): {result!r}, reached {reached}')
+        logs.public('probe_dryrun', how=where, outcome='stopped_before_hold' if result == 'dry_run'
+                    else 'retry' if result == 'retry' else 'failed', reached=steps[-1], hotels=len(hotels), n=rooms,
+                    tcls=bh.cell_category(classes.get(date, '')))
+
+
 def probe_reuse(sealed):
     """its-probe.yml `relay`, on another runner (another address): the handed-over session read here (`_reuse`)."""
     import hmac
@@ -1203,6 +1281,8 @@ def probe_reuse(sealed):
         return
     url, ua, jar = (plain.decode().split('\n', 2) + ['', ''])[:3]
     _reuse(url, ua, 'remote', jar)
+    if os.environ.get('ITS_PROBE_DRYRUN') == '1':
+        _dry_run(url, ua, jar)
 
 
 if __name__ == '__main__':

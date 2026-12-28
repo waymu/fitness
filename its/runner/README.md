@@ -77,6 +77,7 @@ bookings and the lease; remote.py mirrors app/src/lib/its/contract.ts by hand. E
   checkbox again), `click_ignored`, `not_ready` (no checkbox offered), `verify_stuck`, `expired`, `widget_error`,
   `no_token` (成功 drawn, no token read), `no_widget`, `no_frame`; else `timeout`, `no_calendar`, `chrome_<exc>`;
   with ITS_SOLVE=remote `no_session` (none from the solver in SESSION_WAIT_SEC) or `worker` (the Worker never answered).
+  A scan's `cells_unread`: the month rendered cells its reader can't read (SITE.md §4 "Date cells").
   The public `solve` line adds `clicks` and `tries` (page loads).
 
 ## Logs

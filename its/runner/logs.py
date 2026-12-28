@@ -29,6 +29,7 @@ _lock = threading.Lock()
 _CODE = re.compile(r'[a-z][a-z0-9_]{0,39}\Z')          # phase, step, cls, detail, spot, event names
 _CLASS = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}\Z')   # a Python exception class name
 _FAIL_FIELD = re.compile(r'fail_[a-z][a-z0-9_]{0,39}\Z')
+_CLASS_COUNT = re.compile(r'c_[a-z][a-z0-9_]{0,20}\Z')   # a cell category's count (the probe's histogram)
 
 # name -> kind. 'int': a whole number (a count, a status); 'num': a finite number (seconds, minutes); 'code'; 'class'.
 FIELDS = {
@@ -38,6 +39,8 @@ FIELDS = {
     'dates': 'int', 'months': 'int', 'skip': 'int', 'pri': 'int', 'guests': 'int', 'auto': 'int', 'interval': 'num',
     'restarts': 'int', 'active': 'int', 'worker': 'int', 'gate_closed': 'int', 'reclaim': 'int',
     'search': 'int', 'clicks': 'int', 'tries': 'int', 'trial': 'int', 'webgl': 'int', 'webdriver': 'int', 'focus': 'int', 'jar_status': 'int',
+    'cells': 'int', 'read': 'int', 'bookable': 'int', 'tfound': 'int', 'targets': 'int', 'hotels': 'int',
+    'rendered': 'int', 'match': 'int', 'tcls': 'code', 'reached': 'code',
     'secs': 'num', 'waited_s': 'num', 'uptime_min': 'num', 'ok_age_s': 'num', 'left_min': 'num', 'outage_s': 'num',
     'at_s': 'num',
     'phase': 'code', 'name': 'code', 'step': 'code', 'cls': 'code', 'detail': 'code', 'spot': 'code', 'why': 'code',
@@ -48,7 +51,7 @@ FIELDS = {
 
 
 def _admit(name, value):
-    kind = FIELDS.get(name) or ('int' if _FAIL_FIELD.match(name) else None)
+    kind = FIELDS.get(name) or ('int' if _FAIL_FIELD.match(name) or _CLASS_COUNT.match(name) else None)
     if kind is None:
         return None
     if value is None:

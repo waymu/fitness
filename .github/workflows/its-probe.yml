@@ -10,6 +10,7 @@
 # No Worker, no lease, no hold, no secret but `relay`'s key material (the runner token, never sent): two pages a trial (/ and /calendar_apply), from this job's own address, so it
 # may run beside the runner (SITE.md §2's ban counts one address's requests). By hand only:
 #   gh workflow run its-probe.yml --ref main [-f trials=x11,cdp] [-f os=macos-latest] [-f warp=true] [-f chrome=latest]
+#   gh workflow run its-probe.yml --ref main -f os=windows-latest -f trials=watch -f dryrun=true   # the read-only dry run
 name: ITS probe
 
 on:
@@ -35,6 +36,10 @@ on:
         default: image
       relay:
         description: 'After the trials, solve for real and test the session from a Linux runner (another address)'
+        type: boolean
+        default: false
+      dryrun:
+        description: 'With the relay: the Linux job reads 3 months and runs the booking chain on one open date, stopping before the hold'
         type: boolean
         default: false
 
@@ -127,7 +132,7 @@ jobs:
       # job's output, for the reuse job below; the public line says only whether it solved.
       - name: Hand a session over
         id: session
-        if: inputs.relay
+        if: inputs.relay || inputs.dryrun
         working-directory: its/runner
         timeout-minutes: 5
         env:
@@ -168,11 +173,14 @@ jobs:
 
   # `relay`: the session the probe's runner minted, through the runner's own URL check and a scanner's first calendar
   # read, from this Linux runner's address (whether a session lives on another address than the one that solved).
+  # `dryrun` (chrome.py _dry_run): then 3 months' cells read both ways, and the booking chain on the soonest open date at
+  # any facility, stopping before step 7 (the hold): ~11 requests, seconds apart, its own session (no lease, no Worker
+  # but the handover's key). Its private log (dates, facilities) is age-encrypted as its-reuse-<run>-<attempt>.
   reuse:
     needs: probe
-    if: inputs.relay && needs.probe.outputs.session != ''
+    if: (inputs.relay || inputs.dryrun) && needs.probe.outputs.session != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     environment: its
     env:
       TZ: Asia/Tokyo
@@ -181,9 +189,35 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: its/runner
+      - name: age
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends age
+          echo "ITS_STATE_DIR=$RUNNER_TEMP/its-state" >> "$GITHUB_ENV"
       - name: Reuse the session
         working-directory: its/runner
         env:
           SESSION: ${{ needs.probe.outputs.session }}
           ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
-        run: ITS_STATE_DIR="$RUNNER_TEMP/its-state" python3 chrome.py --probe-reuse
+          ITS_PROBE_DRYRUN: ${{ inputs.dryrun && '1' || '' }}
+        run: python3 chrome.py --probe-reuse
+      - name: Encrypt the private log
+        if: always()
+        env:
+          RECIPIENT: ${{ vars.ITS_LOG_RECIPIENT }}
+        run: |
+          out="$RUNNER_TEMP/its-reuse.tar.gz.age"
+          if [ -z "$RECIPIENT" ] || [ ! -d "$ITS_STATE_DIR" ]; then echo "::warning::no private log uploaded"; exit 0; fi
+          if tar -C "$ITS_STATE_DIR" -czf - . 2>/dev/null | age -R <(printf '%s\n' "$RECIPIENT") -o "$out"; then
+            echo "encrypted: $(wc -c < "$out") bytes"
+          else
+            rm -f "$out"; echo "::warning::encryption failed: nothing uploaded"
+          fi
+          rm -rf "$ITS_STATE_DIR" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: its-reuse-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/its-reuse.tar.gz.age
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 0

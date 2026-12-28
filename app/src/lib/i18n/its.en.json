@@ -209,6 +209,7 @@
   "its.cls.no_session": "no session came",
   "its.cls.no_widget": "no CAPTCHA box",
   "its.cls.no_frame": "CAPTCHA box missing",
+  "its.cls.cells_unread": "calendar unreadable",
   "its.scan.n": "{n} reads",
   "its.scan.none": "no read",
   "its.scan.fails": "{n} failed",

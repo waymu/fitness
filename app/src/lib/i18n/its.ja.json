@@ -209,6 +209,7 @@
   "its.cls.no_session": "認証待ち（届かず）",
   "its.cls.no_widget": "認証欄なし",
   "its.cls.no_frame": "認証欄が出ず",
+  "its.cls.cells_unread": "空室表を読めず",
   "its.scan.n": "{n}回",
   "its.scan.none": "確認なし",
   "its.scan.fails": "失敗{n}",

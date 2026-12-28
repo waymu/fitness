@@ -110,6 +110,9 @@ class FakeITS:
         # As the site since 2026-12: a calendar GET is answered only beside the browser's verified session cookie (the
         # solving Chrome's, CALENDAR_COOKIES); without it, a 302 back to the captcha page.
         self.require_cookie = True
+        # The month AJAX's cell markup: 'escaped' (the site's, \" quotes, class first), 'reordered' (data-join-time
+        # first), 'plain' (unescaped quotes), 'absent' (escaped, the TARGET cell left out: a date the month doesn't show).
+        self.cell_shape = 'escaped'
         self.posts = []               # (path, form) of every POST
 
     def nav_was_cached(self):
@@ -182,10 +185,22 @@ def _nav_class(date_str):
     return 'full td-n'
 
 
+def _shaped_cell(date_str, cls):
+    """A month cell in FakeITS.cell_shape's markup."""
+    shape = STATE.cell_shape
+    if shape == 'reordered':
+        return r'<td data-join-time=\"' + date_str + r'\" class=\"' + cls + r'\" onclick=\"selectJoinTime(this);\">5</td>'
+    if shape == 'plain':
+        return f'<td class="{cls}" data-join-time="{date_str}" onclick="selectJoinTime(this);">5</td>'
+    if shape == 'absent' and date_str == TARGET:
+        return ''
+    return _escaped_cell(date_str, cls)
+
+
 def nav_response(month_first_day):
     """The AJAX month-navigation response: JS that swaps the calendar in."""
     days = (f'{month_first_day[:7]}-{d:02d}' for d in range(1, 29))
-    cells = ''.join(_escaped_cell(day, _nav_class(day)) for day in days)
+    cells = ''.join(_shaped_cell(day, _nav_class(day)) for day in days)
     return f'$(".tcas_1").html(\'<div class=\\"month-navi\\">{cells}</div>\');\nloading(false);\n'
 
 
@@ -588,6 +603,7 @@ class Env:
         STATE.hooks.clear()
         STATE.posts.clear()
         STATE.require_cookie = True
+        STATE.cell_shape = 'escaped'
         # Both are module-global and several tests share a link fixture, so a
         # leftover claim would make the next test's hold find no mail.
         cb._pending.clear()
@@ -1138,6 +1154,97 @@ def test_calendar_wants_the_solving_chromes_cookies(port):
             outcome, _a, _s = bh._open_calendar_session(c, jar, f'{bh.BASE}/calendar_apply/calendar_select?s={S_TOKEN}',
                                                         TARGET, '[t]', 't', check_availability=False)
         check('cookies: nor does a session start', outcome != 'ok', outcome)
+
+
+def test_cell_reader_reads_every_shape():
+    """calendar_cells (the guard's and the probe's) reads a cell escaped or not, in any attribute order or tag;
+    _date_css_class (the scanner's) only the site's AJAX shape; cells_unread says which the scanner missed."""
+    esc, plain = _escaped_cell(TARGET, 'empty td-n'), _cell(TARGET, 'empty td-n')
+    reordered = r'<td data-join-time=\"' + TARGET + r'\" class=\"full td-sat\">5</td>'
+    div = f"<div class='a_little' data-join-time={TARGET}>5</div>"
+    for name, body, want in (('escaped', esc, 'empty td-n'), ('plain', plain, 'empty td-n'),
+                             ('reordered', reordered, 'full td-sat'), ('a div, single quotes', div, 'a_little')):
+        check(f'cells: {name} read', bh.calendar_cells(body) == {TARGET: want}, str(bh.calendar_cells(body)))
+    check('cells: the scanner\'s reader reads the AJAX shape', bh._date_css_class(esc, TARGET) == 'empty td-n')
+    check('cells: …and misses the others', all(bh._date_css_class(b, TARGET) == '' for b in (plain, reordered, div)))
+    check('cells: categories', [bh.cell_category(x) for x in ('empty td-n', 'a_little', 'full td-sat', 'over', 'td-n', '')]
+          == ['empty', 'a_little', 'full', 'over', 'other', 'none'])
+    cells = {TARGET: 'full', FULL_DAY: 'full', IDLE_DAY: ''}
+    check('cells: every classed cell missed is a mismatch', bh.cells_unread(cells, {}, []) == [TARGET, FULL_DAY])
+    check('cells: a wanted date\'s cell missed is one', bh.cells_unread(cells, {FULL_DAY: 'full'}, [TARGET]) == [TARGET])
+    check('cells: a wanted date absent, or a cell without a class, is none',
+          bh.cells_unread(cells, {TARGET: 'full', FULL_DAY: 'full'}, [ABSENT_DAY, IDLE_DAY]) == [])
+
+
+def _scan_events(port, shape, dates, wait_for):
+    """A scanner over FakeITS with month cells shaped `shape`: the notify events until `wait_for(events)`, and the
+    cell counts."""
+    events = []
+    saved = bh._event_sink
+    with Env(port):
+        STATE.cell_shape = shape
+        bh._event_sink = lambda kind, f: events.append((kind, dict(f)))
+        t, stop = _run_scanner(MONTH, dates, f'G{shape[:3].upper()}')
+        try:
+            _wait_for(lambda: wait_for(events), 10)
+        finally:
+            stop.set()
+            t.join(timeout=10)
+            bh._event_sink = saved
+            counts = bh.cell_counts()
+            bh._cell_stats.clear()
+    return events, counts
+
+
+def test_cell_guard_reads_the_live_shape(port):
+    """The site's shape: the scanner reads every cell, books what is open, and says the counts (cells, read,
+    bookable, the wanted date found and its category)."""
+    events, counts = _scan_events(port, 'escaped', [IDLE_DAY], lambda ev: any(k == 'scan' for k, _ in ev))
+    scans = [f for k, f in events if k == 'scan']
+    check('guard: the site\'s shape is a good scan', scans and scans[0].get('ok') is True, str(scans[:1]))
+    check('guard: its counts', counts == {'cells': 28, 'read': 28, 'bookable': 2, 'tfound': 1, 'targets': 1, 'tcls': 'full'},
+          str(counts))
+
+
+def test_cell_guard_flags_a_changed_markup(port):
+    """A month that renders cells the scanner's reader can't read is a scan failure, `cells_unread` (the Worker's
+    stall rule then alerts), never a quiet "no dates available"; nothing is booked."""
+    for shape in ('reordered', 'plain'):
+        events, counts = _scan_events(port, shape, [TARGET], lambda ev: any(k == 'scan' for k, _ in ev))
+        scans = [f for k, f in events if k == 'scan']
+        fails = [f for k, f in events if k == 'fail']
+        check(f'guard ({shape}): a failed scan, cells_unread', scans and scans[0] == {'ok': False, 'code': 'cells_unread',
+              'ms': scans[0].get('ms')}, str(scans[:1]))
+        check(f'guard ({shape}): the step and code', fails and fails[0].get('step') == 'calendar_cells'
+              and fails[0].get('cls') == 'cells_unread', str(fails[:1]))
+        check(f'guard ({shape}): nothing held', not any(k == 'hold' for k, _ in events))
+        check(f'guard ({shape}): the counts say it (28 cells, 0 read)', counts.get('cells') == 28 and counts.get('read') == 0,
+              str(counts))
+
+
+def test_cell_guard_quiet_for_a_date_the_month_leaves_out(port):
+    """A wanted date the rendered month doesn't show is no parse failure: a good scan, nothing available."""
+    events, counts = _scan_events(port, 'absent', [TARGET], lambda ev: any(k == 'scan' for k, _ in ev))
+    scans = [f for k, f in events if k == 'scan']
+    check('guard (absent): a good scan, nothing available', scans and scans[0].get('ok') is True
+          and scans[0].get('available') == [], str(scans[:1]))
+    check('guard (absent): found 0 of 1', counts.get('tfound') == 0 and counts.get('tcls') == 'absent', str(counts))
+
+
+def test_dry_run_stops_before_the_hold(port):
+    """book_one_hotel(dry_run=True) (the probe's): steps 3-6 run and say so; step 7 (empty_create, the hold) never."""
+    with Env(port):
+        with bh.session_jar('dry_') as (jar, c):
+            opened, auth, s_param = bh._open_calendar_session(c, jar, bh._read_cached_url(), TARGET, '[dry]', 'dry')
+            picked, hotels, auth = bh._select_date(c, TARGET, auth, s_param, '[dry]', 'dry')
+            reached = []
+            out = bh.book_one_hotel('[dry]', c, TARGET, s_param, auth, hotels[0][0], hotels[0][1], dry_run=True,
+                                    reached=reached)
+        check('dry run: the chain ran to step 6 and stopped', opened == 'ok' and picked == 'ok' and out == 'dry_run'
+              and reached[:4] == ['step3', 'step4', 'step5', 'step6'] and reached[4].startswith('rooms_'), f'{out} {reached}')
+        check('dry run: no empty_create, no rules, no mail', STATE.count('POST /apply/empty_create') == 0
+              and STATE.count('POST /apply/rule') == 0 and STATE.completed == [], str(STATE.hits[-6:]))
+        check('dry run: nothing recorded', not os.path.exists(bh.HOLDS_FILE) or json.load(open(bh.HOLDS_FILE)) == {})
 
 
 def test_scanner_spots_a_limited_availability_date(port):

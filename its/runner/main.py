@@ -537,7 +537,7 @@ class RemoteRun:
                 solves_failed=rem.solves['failed'], unsynced=len(rem.unsynced),
                 events=len(rem.events), worker=rem.last_status,
                 outage_s=round(rem.outage_sec(), 1), restarts=self.sup.restarts(), active=self.sup.busy(),
-                **fails)
+                **fails, **book_hotels.cell_counts())
 
 
 def _log_sink(to_file):

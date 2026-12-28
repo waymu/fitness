@@ -85,6 +85,15 @@ _event_sink = None   # (kind, fields) -> None
 _hold_gate = None    # () -> (ok, why)
 
 
+def _public(event, **fields):
+    """A counts-only line on the public log (logs.public: codes and numbers only), never raising."""
+    try:
+        import logs
+        logs.public(event, **fields)
+    except Exception as e:
+        log(f"{R}public line {event} failed: {e!r}{X}")
+
+
 def notify(kind, **fields):
     """Tell the runner something happened. Never raises: it sits inside booking threads and the scan loop, and a
     report that could not be queued must not cost a hold."""
@@ -549,7 +558,7 @@ def _headers_section(resp):
             f'{(getattr(resp, "headers", "") or "").strip() or "(no headers captured)"}\n')
 
 
-def _dump_debug(label, step, status, body, via=None, throttle=True):
+def _dump_debug(label, step, status, body, via=None, throttle=True, cls=None):
     """Save an unexpected HTTP response for later debugging.
 
     The headers are the diagnostic payload: whether a 302 carries `x-runtime` (Rails
@@ -559,10 +568,11 @@ def _dump_debug(label, step, status, body, via=None, throttle=True):
 
     **Dumps are written verbatim**, so they hold live session cookies, `s=` tokens and
     — on 申込内容確認画面 — the applicant's 記号/番号/カナ氏名/生年月日. `debug_responses/`
-    is gitignored; treat it as credential-bearing and do not paste one anywhere.
+    is gitignored; treat it as credential-bearing and do not paste one anywhere. `cls`: the failure's code when the
+    status doesn't say it (a 200 whose cells don't read: `cells_unread`).
     """
     notify('fail', step=step, status=status,
-           cls=error_class(status, getattr(via if via is not None else body, 'location', None), str(body)))
+           cls=cls or error_class(status, getattr(via if via is not None else body, 'location', None), str(body)))
     try:
         if throttle and not _dump_allowed(label, step):
             return
@@ -707,6 +717,71 @@ def _date_css_class(body, date):
     return ex(body, rf'class=\\"([^"\\]*)\\\"[^>]*data-join-time=\\"{date}\\"') or ''
 
 
+# Every element that carries a data-join-time, whatever its quoting (the AJAX form escapes quotes: \"), its attribute
+# order or its tag: the guard's and the probe's reading, set beside `_date_css_class` (the scanner's own, exact shape).
+_CELL_TAG_RE = re.compile(r'<[A-Za-z][\w-]*\b([^<>]*?\bdata-join-time\b[^<>]*)>')
+_CELL_DATE_RE = re.compile(r"""data-join-time\s*=\s*["']?(\d{4}-\d{2}-\d{2})""")
+_CELL_CLASS_RE = re.compile(r"""\bclass\s*=\s*["']([^"']*)["']""")
+CELL_CATEGORIES = ('empty', 'a_little', 'full', 'over')
+
+
+def calendar_cells(body):
+    """`{date: class}` for every calendar cell in a page or an AJAX answer ('' for a cell without a class)."""
+    text = (body or '').replace('\\"', '"').replace("\\'", "'")
+    cells = {}
+    for attrs in _CELL_TAG_RE.findall(text):
+        d = _CELL_DATE_RE.search(attrs)
+        if d:
+            c = _CELL_CLASS_RE.search(attrs)
+            cells[d.group(1)] = c.group(1).strip() if c else ''
+    return cells
+
+
+def cell_category(css_class):
+    """A cell's class as a code: empty, a_little, full, over, other (another class), none (no class)."""
+    words = (css_class or '').split()
+    return next((k for k in CELL_CATEGORIES if k in words), 'other' if words else 'none')
+
+
+def cells_unread(cells, read, wanted):
+    """The dates the scanner's reader missed in a rendered month: a cell with a class that `_date_css_class` read as
+    nothing. A parse mismatch when it missed every such cell, or any wanted date's (a wanted date absent from the
+    month, or a cell without a class, is no mismatch: the site didn't show it)."""
+    classed = [d for d, c in cells.items() if c]
+    missed = [d for d in classed if not read.get(d)]
+    return missed if classed and (len(missed) == len(classed) or any(d in missed for d in wanted)) else []
+
+
+# The latest rendered read per scanner (its label): counts only, for the public `cells` line and the summary.
+_cell_lock = threading.Lock()
+_cell_stats = {}
+
+
+def note_cells(label, cells, read, wanted):
+    """A scanner's latest month as counts: cells, read (by the scanner's reader), bookable (by it), the wanted dates
+    found among the cells, and the first wanted date's category. Returns them (the scanner's first is said publicly)."""
+    found = [d for d in wanted if d in cells]
+    stats = {'cells': len(cells), 'read': sum(1 for d in cells if read.get(d)),
+             'bookable': sum(1 for d in cells if is_available(read.get(d))),
+             'tfound': len(found), 'targets': len(wanted),
+             'tcls': cell_category(read.get(found[0], '')) if found else 'absent'}
+    with _cell_lock:
+        _cell_stats[label] = stats
+    return stats
+
+
+def cell_counts():
+    """Every scanner's latest month summed (the summary line's fields); `tcls` the best wanted date's category."""
+    with _cell_lock:
+        stats = list(_cell_stats.values())
+    if not stats:
+        return {}
+    rank = ('empty', 'a_little', 'full', 'over', 'other', 'none', 'absent')
+    out = {k: sum(x[k] for x in stats) for k in ('cells', 'read', 'bookable', 'tfound', 'targets')}
+    out['tcls'] = min((x['tcls'] for x in stats), key=rank.index)
+    return out
+
+
 # Calendar cell classes: `empty` (○) and `a_little` (few left) are both clickable
 # and both applicable for; `full` and `over` are not. Matching `empty` alone
 # silently skipped every limited-availability date — the slots most likely to still
@@ -732,13 +807,15 @@ def _is_session_dead(status, location):
     return status == 302 and _SESSION_DEAD_PATH in (location or '')
 
 
-def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, guests=None):
+def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, guests=None, dry_run=False, reached=None):
     """Book a single hotel for a date. Steps 3-9. Returns True on success, False when it can't proceed, and 'retry'
     when the session died before the hold (steps 3-6: SITE.md's dead session, a 302 to /service_category/index): the
     date's loop runs the hotel again on a fresh session (ITS-01, 12-11: a wanted date lost to "No services").
 
     `guests` is the chain's guest count, read once (`book_all_hotels_for_date`): steps 6 and 7 must send the same one
-    even if the settings change between them."""
+    even if the settings change between them. `dry_run` (the probe's) stops before step 7, the hold, and returns
+    'dry_run' with the rooms found; `reached` (a list) gets each step's code as it passes."""
+    reached = [] if reached is None else reached
     label = f"{target_date}_{hotel_name}"
     guests = NUM_GUESTS if guests is None else guests
 
@@ -766,6 +843,7 @@ def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, gue
         # (a 200 without one: the site really offers no service for it now)
         return fail(f'No services for {hotel_name}', 'step3_service_select', s, body)
     auth = ex(body, _AUTH_RE)
+    reached.append('step3')
 
     # STEP 4: Select service (302)
     service_id = services[0][0]
@@ -776,6 +854,7 @@ def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, gue
         return dead('step4_check_coma', s, body, loc)
     if not loc or 'empty_new' not in loc:
         return fail('Step 4 redirect failed', 'step4_check_coma', s, body)
+    reached.append('step4')
 
     # STEP 5: Load booking form
     referer_url = loc
@@ -802,6 +881,7 @@ def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, gue
         log(f"{tag}   {R}  snippet: {snippet}{X}")
         _dump_debug(label, 'step5_booking_form', s, body)
         return False
+    reached.append('step5')
 
     # STEP 6: Search rooms
     s, body, _ = c('POST',
@@ -816,7 +896,14 @@ def book_one_hotel(tag, c, target_date, s_param, auth, hotel_id, hotel_name, gue
     guid = ex(body, r'apply_session_guid.*?value=\\"([^"\\]+)\\"')
     if not rooms:
         return fail('No rooms available', 'step6_no_rooms', s, body)
+    reached.append('step6')
     log(f"{tag}   {C}{len(rooms)} rooms -> selecting room{X}")
+    if dry_run:
+        # The probe's stop: everything before the hold has run; step 7 is the point of no return.
+        log(f"{tag}   {Y}Dry run: stopping before step 7 (the hold), {len(rooms)} rooms, "
+            f"session guid {'found' if guid else 'missing'}{X}")
+        reached.append(f'rooms_{min(len(rooms), 99)}')
+        return 'dry_run'
 
     # STEP 7: the hold, and the point of no return — nothing here can release one.
     # The site then refuses a second application at the same facility, so no code
@@ -1273,6 +1360,7 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
         failures = 0          # consecutive failed cycles, drives the backoff
         tokens = None         # cached (csrf, s_param) for the live session
         tokens_url = None     # the URL they were minted from
+        said_cells = False    # the first rendered month's counts, said publicly once
         reuse = SCAN_REUSE_SESSION
         reuse_failures = 0    # consecutive rejections of a cached pair
         while not stop_event.is_set():
@@ -1347,6 +1435,24 @@ def scan_and_book_month(month_str, target_dates, label, stop_event=None):
 
                 if not reuse:
                     tokens = None   # re-mint every cycle
+
+                # The month rendered: its cells must read too. A reader that misses them would say "no dates
+                # available" forever on a healthy-looking scan; this says the markup changed (a scan failure, so the
+                # Worker's stall alert follows), and the counts go public.
+                cells = calendar_cells(body_nav)
+                read = {d: _date_css_class(body_nav, d) for d in cells}
+                stats = note_cells(label, cells, read, dates)
+                if not said_cells:
+                    said_cells = True
+                    _public('cells', **stats)
+                missed = cells_unread(cells, read, dates)
+                if missed:
+                    log(f"{tag} {R}[{attempt}] the month shows {len(cells)} cells and the cell reader missed "
+                        f"{len(missed)} (e.g. {missed[0][5:]}: class {cells[missed[0]]!r}): its markup changed{X}")
+                    _dump_debug(label, 'calendar_cells', s_nav, body_nav, cls='cells_unread')
+                    notify('scan', ok=False, code='cells_unread', ms=nav_ms[0])
+                    failures += 1
+                    continue
 
                 failures = 0
 

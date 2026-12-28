@@ -69,7 +69,11 @@ thread). Redirects are never followed (`--max-redirs 0`): `-L` would land on `/s
 | 9 | `POST /apply/send_complete?s=SEND_S` | **never retried**; `__token__` **and** `commit=送信` required, else an identical page and **no mail** |
 
 - **Date cells**: `<td data-join-time="YYYY-MM-DD">` classed `empty` (○), `a_little` (few left), `full`, `over`.
-  **Both `empty` and `a_little` are bookable**; matching `empty` alone skips the dates closest to selling out.
+  **Both `empty` and `a_little` are bookable**; matching `empty` alone skips the dates closest to selling out. The
+  scanner's reader (`_date_css_class`) matches the AJAX shape exactly (`class=\"…\"` before `data-join-time`); a
+  rendered month whose classed cells it can't read is a scan failure `cells_unread` (the stall alert follows), checked
+  against `calendar_cells` (any quoting, order, tag). Each scanner's first read, and the 5-min summary, say `cells`,
+  `read`, `bookable`, the wanted dates found (`tfound` of `targets`) and the first one's category (`tcls`).
 - **AJAX responses (1b, 6) are Rails-UJS JavaScript with backslash-escaped quotes**: extractors match `\"`. All four
   AJAX headers are required (without `X-Requested-With`: HTML or a redirect). Steps 8–9 answer 200, not 302.
 - **Hotel names** are HTML-escaped and mix U+3000 with spaces: normalise before comparing.
