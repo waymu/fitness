@@ -159,6 +159,7 @@
       <span class="sec-label">{t('cal.fTitle')}</span>
       <input class="input" type="text" required enterkeyhint="done" maxlength={CAL_TITLE_MAX} placeholder={t(avail ? 'cal.fTitleHintAvail' : 'cal.fTitleHint')} bind:value={title} data-cal-title data-sfx="none" />
     </label>
+    {#if avail}<p class="note" data-cal-title-note><Phrases text={t('cal.titleNoteAvail')} /></p>{/if}
   </section>
   <section class="sec" aria-labelledby="cal-f-months">
     <h3 id="cal-f-months" class="sec-label">{t('cal.fMonths')}</h3>

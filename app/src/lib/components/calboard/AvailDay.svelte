@@ -1,23 +1,20 @@
 <script lang="ts">
   // A day on a 空き予定 board (docs/calendar.md "空き予定"): its number top-left (土 sky, 日・祝 coral, today ringed) and
   // our mark large in the middle, ○ or ✕ (Mark: the shape tells them apart, the colour helps), a ○ day tinted; none, an
-  // empty cell. Marking (`edit`, the app): a button, a tap the next mark; else (the friends' link) a picture with its
-  // words. `fish`: the fish theme's day (AvailBoard `fish`), its fish (an <img> of fish.ts fishSrc) in its corner, the
-  // theme's colours. A past day faint.
+  // empty cell. Marking (`edit`): a button, a tap the next mark; else a picture with its words. A past day faint.
   import type { CalMark } from '#lib/contract/calendar.ts';
   import { dayTone } from '#lib/calendar/grid.ts';
   import Mark from './Mark.svelte';
 
-  interface Props { date: string; today: string; mark: CalMark | ''; label: string; edit: boolean; onclick: () => void; fish?: string }
-  let { date, today, mark, label, edit, onclick, fish }: Props = $props();
+  interface Props { date: string; today: string; mark: CalMark | ''; label: string; edit: boolean; onclick: () => void }
+  let { date, today, mark, label, edit, onclick }: Props = $props();
 </script>
 
 <svelte:element this={edit ? 'button' : 'div'} type={edit ? 'button' : undefined} role={edit ? undefined : 'img'} class={['day', dayTone(date)]}
-  class:fish={fish !== undefined} class:past={date < today} class:today={date === today} data-day={date} data-mark={mark || 'none'} aria-label={label}
+  class:past={date < today} class:today={date === today} data-day={date} data-mark={mark || 'none'} aria-label={label}
   data-sfx={edit ? 'tick' : undefined} onclick={edit ? onclick : undefined}>
   <span class="n">{Number(date.slice(8))}</span>
   {#if mark}<span class="mk"><Mark v={mark} /></span>{/if}
-  {#if fish}<img class="fishy" src={fish} alt="" decoding="async" />{/if}
 </svelte:element>
 
 <style>
@@ -43,21 +40,4 @@
   [data-mark='x'] .mk { color: var(--text-soft); }
   .past .mk { opacity: .55; }
 
-  /* ---- the fish theme (umeway's page): white cells on the month's grid lines, 土日祝 tinted, today a yellow ring, ○
-     rose and ✕ navy drawn large on the left, the day's fish in the right corner */
-  .day.fish { border-radius: 0; padding: 0; height: auto; min-height: 68px; aspect-ratio: 1 / 1.1; justify-content: flex-start; background: #fff; color: #1f3a6b; }
-  .day.fish.sat { background: #eef4ff; }
-  .day.fish.red { background: #fff0f2; }
-  .day.fish.past { box-shadow: none; }
-  .day.fish.today { box-shadow: inset 0 0 0 3px #f5b400; }
-  .fish .n { top: 3px; left: 4px; min-width: 0; height: auto; padding: 0; font: 800 clamp(13px, 3.4vw, 17px)/1 var(--fish-font); color: #1f3a6b; }
-  .fish.sat .n { color: #2a56a8; }
-  .fish.red .n { color: #d8344a; }
-  .fish.today .n { box-shadow: none; }
-  .fish .mk { position: absolute; z-index: 1; left: 30%; top: 56%; translate: -50% -50%; font-size: clamp(22px, 6.6vw, 34px); }
-  .fish .mk :global(.mk) { stroke-width: 3.2; }
-  .fish[data-mark='o'] .mk { color: #e8506a; }
-  .fish[data-mark='x'] .mk { color: #2a56a8; }
-  .fishy { position: absolute; right: 1px; bottom: 0; width: 52%; height: auto; aspect-ratio: 120 / 136; pointer-events: none; }
-  .fish.past .fishy { opacity: .55; }
 </style>

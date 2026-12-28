@@ -1,5 +1,5 @@
 {
-  "link.avail": "Free days",
+  "link.avail": "梅田のスケジュール",
   "link.busy": "It's busy right now. Wait a moment and try again",
   "link.cal": "Scheduling",
   "link.expired": "This link has expired",
@@ -13,5 +13,10 @@
   "link.offline": "You're offline",
   "link.private": "Private",
   "link.privateHint": "🔒 marks private details",
-  "link.title": "Travel guide"
+  "link.title": "Travel guide",
+  "link.ume.empty": "Nothing answered this month yet",
+  "link.ume.holidays": "Holidays: {list}",
+  "link.ume.none": "Not answered",
+  "link.ume.sum": "○ {o} days · × {x} days",
+  "link.ume.today": "Today"
 }

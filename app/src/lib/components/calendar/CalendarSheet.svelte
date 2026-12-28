@@ -224,7 +224,7 @@
               {#if shown && !shownFailed}
                 <FullTitle title={shown.cal.title} {root} />
                 {#if avail || sync?.mode !== 'input'}<LinkCard share={liveOf(shown.share, now)} title={shown.cal.title} busy={linkBusy} onmake={() => void makeLink()} />{/if}
-                {#if sync}{#if avail}<AvailBoard {sync} edit />{:else}<Board {sync} />{/if}{/if}
+                {#if sync}{#if avail}<AvailBoard {sync} />{:else}<Board {sync} />{/if}{/if}
               {:else}
                 {@render wait(shownFailed, () => void read(top.id))}
               {/if}

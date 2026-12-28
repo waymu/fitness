@@ -1,7 +1,7 @@
 // The fish theme's drawing (calendar/fish.ts): a seed always the same fish (ume's generator, so a date keeps its fish),
-// a whole SVG document as an image's data: URL (made once a seed), the banner's two never the same, the sea a month.
+// a whole SVG document as an image's data: URL (made once a seed), the banner's two never the same.
 import { describe, expect, it } from 'vitest';
-import { bannerSeeds, fishSrc, fishSvg, makeFish, seaVars } from './fish.ts';
+import { bannerSeeds, fishSrc, fishSvg, makeFish } from './fish.ts';
 
 describe('the fish', () => {
   it('a seed draws the same fish; another seed, mostly another', () => {
@@ -32,9 +32,5 @@ describe('the fish', () => {
       expect(makeFish(l)).not.toBe(makeFish(r));
       expect(bannerSeeds(`2027-${String(m).padStart(2, '0')}`)).toEqual([l, r]);
     }
-  });
-  it('the sea a month: January blue, July the sea’s own', () => {
-    expect(seaVars('2027-01')).toBe('--sea-top:#3d7fd9;--sea-bottom:#a9cdf5;--grid-line:#a9c6ee;--head-bg:#eaf2fd');
-    expect(seaVars('2027-07')).toContain('--sea-top:#2fb9e8');
   });
 });

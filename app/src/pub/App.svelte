@@ -5,7 +5,8 @@
   // list, each trip's guide from the bundle with the snapshot's 持ち物 and notes); `trails`, トレイル's own screens on the
   // share's read-only source (components/hiking/Trails.svelte, shareSource.ts: リスト · 地図, a trail's view); `calendar`,
   // the 日程調整 board friends mark on (calendar/CalendarShare: docs/calendar.md "The viewer"), or a 空き予定 one's, only
-  // seen (calendar/AvailShare, its fish theme's scene loaded with it: docs/calendar.md "空き予定"). Its
+  // seen (calendar/AvailShare: umeway/ume's page, always in Japanese, the fish theme's kit loaded with it: docs/calendar.md
+  // "The friends' page"). Its
   // states, one paper card each: expired (with the date), unusable (no token, a turned-off link and an unknown one
   // alike: no oracle), busy, offline (もう一度). 日本 | EN (LangSwitch) in every screen's title bar, its trailing control
   // (where the app has ✕): the trips list (TripsShare), トレイル's list and 地図 (Trails `trailing`: not a trail's page), a message's.
@@ -13,7 +14,7 @@
   // system's back (Safari's, a swipe) is ‹: back to the list, still on the viewer; a new link (hashchange) starts over.
   import { onMount, untrack } from 'svelte';
   import './i18n/link.ts';
-  import { i18n, t } from '#lib/i18n/index.ts';
+  import { i18n, setLocale, t } from '#lib/i18n/index.ts';
   import { sharePicPath, sharedTrailsOf, sharedTripsOf, tokenFromHash, type SharedTrips } from '#lib/contract/share.ts';
   import type { CalData } from '#lib/contract/calendar.ts';
   import { relayUrl } from '#lib/sync/transport.ts';
@@ -35,7 +36,7 @@
     | { k: 'trips'; data: SharedTrips; exp: string; Page: typeof import('./trips/TripsShare.svelte').default }
     | { k: 'trails'; source: TrailSource; Page: typeof import('#lib/components/hiking/Trails.svelte').default }
     | { k: 'calendar'; token: string; data: CalData; Page: typeof import('./calendar/CalendarShare.svelte').default }
-    | { k: 'avail'; token: string; data: CalData; Page: typeof import('./calendar/AvailShare.svelte').default; scene: typeof import('./calendar/FishScene.svelte').default | null }
+    | { k: 'avail'; token: string; data: CalData; Page: typeof import('./calendar/AvailShare.svelte').default; fish: typeof import('#lib/calendar/fish.ts') | null }
     | { k: 'gone'; why: 'off' | 'expired'; exp?: string }
     | { k: 'busy' }
     | { k: 'offline' };
@@ -64,12 +65,12 @@
       if (r.ok && r.kind === 'trips') next = { k: 'trips', data: sharedTripsOf(r.data), exp: r.exp, Page: (await import('./trips/TripsShare.svelte')).default };
       else if (r.ok && r.kind === 'calendar') {
         const data = calOf(r);
-        // (a calendar's reply that isn't one: as a link that went; a 空き予定 one's page, and its fish scene with it when
+        // (a calendar's reply that isn't one: as a link that went; a 空き予定 one's page, and the fish theme's kit with it when
         // it's fish-themed: both at once)
         if (!data) next = { k: 'gone', why: 'off' };
         else if (data.opts.type === 'avail') {
-          const [page, scene] = await Promise.all([import('./calendar/AvailShare.svelte'), data.opts.theme === 'fish' ? import('./calendar/FishScene.svelte') : null]);
-          next = { k: 'avail', token: t, data, Page: page.default, scene: scene?.default ?? null };
+          const [page, fish] = await Promise.all([import('./calendar/AvailShare.svelte'), data.opts.theme === 'fish' ? import('#lib/calendar/fish.ts') : null]);
+          next = { k: 'avail', token: t, data, Page: page.default, fish };
         } else next = { k: 'calendar', token: t, data, Page: (await import('./calendar/CalendarShare.svelte')).default };
       } else if (r.ok) {
         const [{ default: Page }, { shareTrailSource }] = await Promise.all([import('#lib/components/hiking/Trails.svelte'), import('#lib/components/hiking/shareSource.ts')]);
@@ -80,10 +81,14 @@
     }
     if (n !== reads) return;
     busy = false;
+    // (a 空き予定 page is always Japanese: no 日本 | EN on it)
+    if (next.k === 'avail') setLocale('ja');
     view = next;
   }
 
   function start() {
+    // (the visitor's language again: a 空き予定 link before this one set Japanese)
+    startLang();
     token = tokenFromHash(location.hash);
     ((slug = null), (trip = null), (pushed = null), (view = { k: 'loading' }));
     void read();
@@ -128,7 +133,7 @@
   });
 
   const trailName = $derived(view.k === 'trails' && slug ? view.source.trail(slug)?.name : null);
-  const title = $derived(view.k === 'calendar' || view.k === 'avail' ? `${view.data.title} · ${t(view.k === 'avail' ? 'link.avail' : 'link.cal')}` : view.k === 'trips' ? `${t('travel.title')} · ${t('link.title')}` : view.k === 'trails' ? (trailName ? `${pick(trailName, L)} · ${pick(S.title, L)}` : pick(S.title, L)) : t('link.title'));
+  const title = $derived(view.k === 'avail' ? t('link.avail') : view.k === 'calendar' ? `${view.data.title} · ${t('link.cal')}` : view.k === 'trips' ? `${t('travel.title')} · ${t('link.title')}` : view.k === 'trails' ? (trailName ? `${pick(trailName, L)} · ${pick(S.title, L)}` : pick(S.title, L)) : t('link.title'));
 </script>
 
 <svelte:head><title>{title}</title></svelte:head>
@@ -138,7 +143,7 @@
 {:else if view.k === 'calendar'}
   <main class="app sheet-copy kit" data-pub="calendar">{#key view.data}<view.Page token={view.token} data={view.data} ongone={read} />{/key}</main>
 {:else if view.k === 'avail'}
-  <main class="app sheet-copy kit" data-pub="calendar" data-pub-type="avail">{#key view.data}<view.Page token={view.token} data={view.data} scene={view.scene} ongone={read} />{/key}</main>
+  <main data-pub="calendar" data-pub-type="avail">{#key view.data}<view.Page token={view.token} data={view.data} fish={view.fish} ongone={read} />{/key}</main>
 {:else if view.k === 'trails'}
   {#snippet trailing()}<LangSwitch />{/snippet}
   <main class="app sheet-copy kit" data-pub="trails">{#key view.source}<view.Page source={view.source} bind:slug {trailing} />{/key}</main>

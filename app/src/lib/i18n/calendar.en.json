@@ -60,6 +60,7 @@
   "cal.sharedUntil": "Shared · until {date}",
   "cal.stale": "Someone else changed it. Please check again.",
   "cal.title": "Calendars",
+  "cal.titleNoteAvail": "Friends’ page is headed “梅田のスケジュール”; the title is only used in the app.",
   "cal.toNone": "Add a name and the link opens with “Miss you, …!”",
   "cal.toNote": "The link opens with “{line}”",
   "cal.type.avail": "Our free days",

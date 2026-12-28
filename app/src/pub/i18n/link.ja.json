@@ -1,5 +1,5 @@
 {
-  "link.avail": "空き予定",
+  "link.avail": "梅田のスケジュール",
   "link.busy": "混み合っています。少し待ってからもう一度",
   "link.cal": "日程調整",
   "link.expired": "このリンクは有効期限が切れました",
@@ -13,5 +13,10 @@
   "link.offline": "オフラインです",
   "link.private": "非公開",
   "link.privateHint": "🔒 は非公開の情報です",
-  "link.title": "旅のしおり"
+  "link.title": "旅のしおり",
+  "link.ume.empty": "今月はまだ未回答です",
+  "link.ume.holidays": "祝日：{list}",
+  "link.ume.none": "未回答",
+  "link.ume.sum": "○ {o}日・× {x}日",
+  "link.ume.today": "今日"
 }
