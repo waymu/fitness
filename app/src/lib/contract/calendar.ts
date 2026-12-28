@@ -1,5 +1,6 @@
-// 予定調整カレンダー (docs/calendar.md): a calendar of chosen months and the names we set, each name's ○/△/✕ a day,
-// friends marking through its share link (contract/share.ts kind `calendar`, `POST /share/mark`). Shared by the relay
+// カレンダー (docs/calendar.md): a calendar of chosen months, of one of two types (CalOpts): 予定調整 (`poll`), the names we
+// set, each name's ○/△/✕ a day, friends marking through its share link (contract/share.ts kind `calendar`, `POST
+// /share/mark`); 空き予定 (`avail`), one row, ours, ○/✕ a day, friends only seeing it. Shared by the relay
 // (relay/src/calendar.ts: the `cal` and `cal_mark` tables, the `cal_*` actions, the friends' writes) and the app (the
 // カレンダー sheet, the friends' viewer). Marks are packed: a member's row is, per month, one character a day. Pure.
 import type { Who } from '../types.ts';
@@ -14,16 +15,24 @@ import { DAY_MS, ZONE_OFFSET_MS, daysInMonth } from './tokyo.ts';
 export type CalMark = 'o' | 'a' | 'x';
 /** A name we set; `id` (8 hex) stays across renames. @public (relay/src/calendar.ts, the app) */
 export interface CalMember { id: string; name: string }
-/** A calendar as the record keeps it (`cal`): `months` sorted, `members` in their order; `upd` changes on a config
- *  edit only (never on a mark). @public (relay/src/calendar.ts, the app) */
-export interface CalDef { id: string; title: string; months: string[]; members: CalMember[]; by: Who; at: string; upd: string }
+/** A calendar's type: `poll` (予定調整: the names we set each mark ○ · △ · ✕, friends through its link) or `avail` (空き予定:
+ *  one row, ours, ○ · ✕, marked in the app only; its link only shows it: the relay refuses a friend's mark). */
+export type CalType = 'poll' | 'avail';
+/** How friends see an `avail` calendar: the app's look or the fish one (pub/calendar). */
+type CalTheme = 'plain' | 'fish';
+/** A calendar's options (`cal.opts`): its type (fixed once made), and an `avail` one's theme and the name its greeting
+ *  calls (`to`: 「陽菜、会いたいよ！」; '' none). A `poll` one's are always the defaults. */
+export interface CalOpts { type: CalType; theme: CalTheme; to: string }
+/** A calendar as the record keeps it (`cal`): `months` sorted, `members` in their order (an `avail` one's: its one row,
+ *  the relay's); `upd` changes on a config edit only (never on a mark). @public (relay/src/calendar.ts, the app) */
+export interface CalDef { id: string; title: string; months: string[]; members: CalMember[]; opts: CalOpts; by: Who; at: string; upd: string }
 /** A member's marks: per month (YYYY-MM), one character a day ('o' | 'a' | 'x' | '-'), the string's length the month's
  *  days. A month with no mark isn't in it. */
 export type CalRow = Record<string, string>;
 /** Every member's row, by member id (a member with no mark isn't in it). @public (relay/src/calendar.ts, the app) */
 export type CalMarks = Record<string, CalRow>;
 /** What friends get (the share snapshot, the mark reply) and the app's board reads: no `by`, no `at`. */
-export interface CalData { id: string; title: string; months: string[]; members: CalMember[]; marks: CalMarks; upd: string }
+export interface CalData { id: string; title: string; months: string[]; members: CalMember[]; marks: CalMarks; opts: CalOpts; upd: string }
 /** One cell of a write: a date and its mark ('' clears). */
 export type CalCell = [date: string, v: CalMark | ''];
 
@@ -116,16 +125,40 @@ const textOf = (v: unknown, max: number): string => {
   return [...s].length <= max ? s : '';
 };
 
+const POLL: Readonly<CalOpts> = Object.freeze({ type: 'poll', theme: 'plain', to: '' });
+/** A calendar's options as read (a stored row's, a snapshot's, a reply's): an `avail` one's theme (else plain) and
+ *  greeting's name (calName; past CAL_NAME_MAX, none); anything else a `poll` one's defaults. */
+export function calOptsOf(x: unknown): CalOpts {
+  if (!isRec(x) || x.type !== 'avail') return { ...POLL };
+  return { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to: textOf(x.to, CAL_NAME_MAX) };
+}
+/** A draft's options, or its problem (`opts`: not an object, an unknown type or theme; `to`: a name past CAL_NAME_MAX
+ *  or not text). None given: a `poll` calendar's. */
+function draftOpts(x: unknown): CalOpts | { problem: string } {
+  if (x === undefined) return { ...POLL };
+  if (!isRec(x) || (x.type !== 'poll' && x.type !== 'avail')) return { problem: 'opts' };
+  if (x.type === 'poll') return { ...POLL };
+  if (x.theme !== undefined && x.theme !== 'plain' && x.theme !== 'fish') return { problem: 'opts' };
+  if (x.to !== undefined && (typeof x.to !== 'string' || x.to.length > CAL_NAME_MAX * 8)) return { problem: 'to' };
+  const to = x.to === undefined ? '' : calName(x.to);
+  if ([...to].length > CAL_NAME_MAX) return { problem: 'to' };
+  return { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to };
+}
+
 /** A calendar's settings as `cal_save` takes them (its `id`, `upd` the relay's), or the first problem: `title` (none,
- *  or past CAL_TITLE_MAX), `months` (1..CAL_MONTHS_MAX distinct, each isCalMonth; kept sorted), `members` (1..
- *  CAL_MEMBERS_MAX, an id given twice or not one), `name` (empty or past CAL_NAME_MAX), `dup` (two names alike:
- *  calNameKey). Names are kept in their order. */
-export function calDraftOf(body: unknown): { title: string; months: string[]; members: { id?: string; name: string }[] } | { problem: string } {
+ *  or past CAL_TITLE_MAX), `months` (1..CAL_MONTHS_MAX distinct, each isCalMonth; kept sorted), draftOpts's (`opts`,
+ *  `to`), then a `poll` calendar's `members` (1..CAL_MEMBERS_MAX, an id given twice or not one), `name` (empty or past
+ *  CAL_NAME_MAX), `dup` (two names alike: calNameKey). Names are kept in their order. An `avail` calendar's members
+ *  aren't read (none: its one row is the relay's). */
+export function calDraftOf(body: unknown): { title: string; months: string[]; members: { id?: string; name: string }[]; opts: CalOpts } | { problem: string } {
   const b = isRec(body) ? body : {};
   const title = textOf(b.title, CAL_TITLE_MAX);
   if (!title) return { problem: 'title' };
   const ms = b.months;
   if (!Array.isArray(ms) || ms.length < 1 || ms.length > CAL_MONTHS_MAX || !ms.every(isCalMonth) || new Set(ms).size !== ms.length) return { problem: 'months' };
+  const opts = draftOpts(b.opts);
+  if ('problem' in opts) return opts;
+  if (opts.type === 'avail') return { title, months: [...ms].sort(), members: [], opts };
   const mb = b.members;
   if (!Array.isArray(mb) || mb.length < 1 || mb.length > CAL_MEMBERS_MAX) return { problem: 'members' };
   const members: { id?: string; name: string }[] = [], ids = new Set<string>(), keys = new Set<string>();
@@ -139,13 +172,13 @@ export function calDraftOf(body: unknown): { title: string; months: string[]; me
     if (m.id !== undefined) ids.add(m.id);
     members.push(m.id !== undefined ? { id: m.id, name } : { name });
   }
-  return { title, months: [...ms].sort(), members };
+  return { title, months: [...ms].sort(), members, opts };
 }
 
 /** A calendar's data as read (a snapshot, a reply, a stored row), field by field, or null: the id, a title, months
  *  (the valid ones, distinct, sorted, CAL_MONTHS_MAX at most), members (each an id and a name, an id once,
  *  CAL_MEMBERS_MAX at most), each member's row (its months only, cut or padded to the month's days, anything but a mark
- *  '-', a month without a mark dropped; a non-member's dropped), `upd`. */
+ *  '-', a month without a mark dropped; a non-member's dropped), its options (calOptsOf: none, a `poll` one's), `upd`. */
 export function calDataOf(x: unknown): CalData | null {
   if (!isRec(x) || !isCalId(x.id) || typeof x.upd !== 'string') return null;
   const title = textOf(x.title, CAL_TITLE_MAX);
@@ -169,7 +202,7 @@ export function calDataOf(x: unknown): CalData | null {
     }
     if (Object.keys(row).length) marks[id] = row;
   }
-  return { id: x.id, title, months, members, marks, upd: x.upd };
+  return { id: x.id, title, months, members, marks, opts: calOptsOf(x.opts), upd: x.upd };
 }
 
 /** A write's cells, or null: 1..CAL_CELLS_MAX of `[date, mark | '']`, each date a real day and once. */

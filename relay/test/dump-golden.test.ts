@@ -3,7 +3,7 @@
 // ledger-only mark, the money's log, the pictures) dumps exactly as fixtures/dump-golden.json says: the archive's text
 // (dumpText), the admin's dump pages and `all`, the pictures' pages and the counts; and a load of that dump into an
 // empty record dumps the same. Made from the dump code of 2026-12-09 before its tables were listed once (relay review
-// M8), regenerated on purpose when `cal` and `cal_mark` joined it (2026-12-09); a change to the format is a change to this
+// M8), regenerated on purpose when `cal` and `cal_mark` joined it (2026-12-09) and when a calendar gained its options (2026-12-28); a change to the format is a change to this
 // file, on purpose. `GOLDEN_WRITE=1` writes it anew.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

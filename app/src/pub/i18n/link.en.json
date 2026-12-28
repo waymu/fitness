@@ -1,4 +1,5 @@
 {
+  "link.avail": "Free days",
   "link.busy": "It's busy right now. Wait a moment and try again",
   "link.cal": "Scheduling",
   "link.expired": "This link has expired",
@@ -6,9 +7,9 @@
   "link.foot": "An Island Fund travel guide · valid until {date}",
   "link.lang": "Language",
   "link.loading": "Loading…",
+  "link.notes": "Notes",
   "link.off": "This link can't be used",
   "link.offSub": "Ask whoever sent it for a new link",
-  "link.notes": "Notes",
   "link.offline": "You're offline",
   "link.private": "Private",
   "link.privateHint": "🔒 marks private details",

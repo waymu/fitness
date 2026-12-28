@@ -216,6 +216,20 @@ describe('the events schema is frozen (docs/decisions.md#the-events-schema-is-fr
     expect(seen.map((s) => s.match(/^CREATE TABLE IF NOT EXISTS (\w+)/)?.[1])).toEqual(['cal', 'cal_mark']);
     expect(seen.join('\n')).not.toMatch(/\bevents\b/);
     expect(q<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('cal', 'cal_mark')")[0].n).toBe(2);
-    expect(store.schemaV()).toBe(22);
+    expect(store.schemaV()).toBe(23);
+  });
+
+  it('step 23 (a calendar’s options): one column on `cal`, its rows untouched and read as 予定調整; once (run again, nothing)', () => {
+    const d = memSql();
+    for (const s of SCHEMA) d.sql.exec(s);
+    for (let i = 0; i < 22; i++) MIGRATIONS[i](d.sql);
+    d.sql.exec("INSERT INTO cal (id, title, months, members, by, at, upd) VALUES ('0123456789abcdef', 't', '[\"2027-01\"]', '[]', 'A', 'x', 'x')");
+    const seen: string[] = [];
+    const spy = { exec: (s: string, ...b: never[]) => (seen.push(s), d.sql.exec(s, ...b)) } as typeof d.sql;
+    MIGRATIONS[22](spy);
+    MIGRATIONS[22](spy);
+    expect(seen.filter((s) => /^ALTER TABLE/.test(s))).toEqual(["ALTER TABLE cal ADD COLUMN opts TEXT NOT NULL DEFAULT '{}'"]);
+    expect(seen.join('\n')).not.toMatch(/\bevents\b/);
+    expect(d.sql.exec<{ opts: string; title: string }>('SELECT opts, title FROM cal').toArray()).toEqual([{ opts: '{}', title: 't' }]);
   });
 });

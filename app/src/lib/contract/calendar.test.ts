@@ -9,6 +9,7 @@ import {
 import { DAY_MS } from './tokyo.ts';
 
 const ID = '0123456789abcdef';
+const POLL = { type: 'poll', theme: 'plain', to: '' };
 const dash = (n: number) => '-'.repeat(n);
 
 describe('ids and months', () => {
@@ -56,7 +57,15 @@ describe('a row’s marks', () => {
 describe('the draft rules', () => {
   const ok = { title: '  春の\u0007旅行  ', months: ['2027-02', '2027-01'], members: [{ name: ' さくら ' }, { id: '0000000a', name: 'Ume' }] };
   it('title trimmed, control characters out; months sorted; names trimmed, in their order; an id kept', () => {
-    expect(calDraftOf(ok)).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [{ name: 'さくら' }, { id: '0000000a', name: 'Ume' }] });
+    expect(calDraftOf(ok)).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [{ name: 'さくら' }, { id: '0000000a', name: 'Ume' }], opts: POLL });
+  });
+  it('options: none or poll, a poll one’s defaults whatever else was sent; avail, its theme and greeting (cleaned, 1..16 or none), no members read', () => {
+    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'fish', to: 'x' } })).toMatchObject({ opts: POLL });
+    expect(calDraftOf({ ...ok, members: undefined, opts: { type: 'avail', theme: 'fish', to: ' 陽菜\u200b ' } })).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [], opts: { type: 'avail', theme: 'fish', to: '陽菜' } });
+    expect(calDraftOf({ ...ok, opts: { type: 'avail' } })).toMatchObject({ members: [], opts: { type: 'avail', theme: 'plain', to: '' } });
+    expect(calDraftOf({ ...ok, opts: { type: 'avail', to: 'あ'.repeat(16) } })).not.toHaveProperty('problem');
+    for (const to of ['あ'.repeat(17), 3, 'a'.repeat(200)]) expect(calDraftOf({ ...ok, opts: { type: 'avail', to } }), String(to)).toEqual({ problem: 'to' });
+    for (const opts of [null, 'avail', { type: 'other' }, { type: 'avail', theme: 'dark' }]) expect(calDraftOf({ ...ok, opts }), JSON.stringify(opts)).toEqual({ problem: 'opts' });
   });
   it('title 1..40', () => {
     expect(calDraftOf({ ...ok, title: '   ' })).toEqual({ problem: 'title' });
@@ -100,7 +109,7 @@ describe('reading a calendar', () => {
       marks: { '0000000a': { '2027-02': 'oz' + 'a'.repeat(40), '2027-01': dash(31), '2027-03': 'o' }, '0000000c': 'oops', ffffffff: { '2027-02': 'o' } }
     });
     expect(x).toEqual({
-      id: ID, title: '旅行', months: ['2027-01', '2027-02'], upd: 'u',
+      id: ID, title: '旅行', months: ['2027-01', '2027-02'], upd: 'u', opts: POLL,
       members: [{ id: '0000000a', name: 'さくら' }, { id: '0000000c', name: 'Ume' }],
       marks: { '0000000a': { '2027-02': `o-${'a'.repeat(26)}` } }
     });
@@ -108,7 +117,12 @@ describe('reading a calendar', () => {
   });
   it('none without an id, a title, a month or upd', () => {
     for (const bad of [{ ...base, id: 'x' }, { ...base, title: ' ' }, { ...base, months: ['x'] }, { ...base, upd: 1 }, null, []]) expect(calDataOf(bad)).toBeNull();
-    expect(calDataOf({ ...base, members: 'x', marks: 'x' })).toEqual({ ...base, members: [], marks: {} });
+    expect(calDataOf({ ...base, members: 'x', marks: 'x' })).toEqual({ ...base, members: [], marks: {}, opts: POLL });
+  });
+  it('options: an avail one’s theme (else plain) and greeting (past 16 or not text: none); anything else a poll one’s', () => {
+    expect(calDataOf({ ...base, opts: { type: 'avail', theme: 'fish', to: '陽菜' } })?.opts).toEqual({ type: 'avail', theme: 'fish', to: '陽菜' });
+    expect(calDataOf({ ...base, opts: { type: 'avail', theme: 'x', to: 'あ'.repeat(17) } })?.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
+    for (const opts of [undefined, null, 'avail', { type: 'poll', theme: 'fish' }]) expect(calDataOf({ ...base, opts })?.opts).toEqual(POLL);
   });
 });
 
@@ -125,7 +139,7 @@ describe('a write’s cells', () => {
 });
 
 describe('a mark reply', () => {
-  const data = { id: ID, title: 't', months: ['2027-01'], members: [], marks: {}, upd: 'u' };
+  const data = { id: ID, title: 't', months: ['2027-01'], members: [], marks: {}, opts: POLL, upd: 'u' };
   it('ok with its calendar; gone off/expired; busy; stale; bad; anything else none', () => {
     expect(calMarkReplyOf({ ok: true, data })).toEqual({ ok: true, data });
     expect(calMarkReplyOf({ ok: true, data: { ...data, id: 'x' } })).toBeNull();

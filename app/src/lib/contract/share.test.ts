@@ -336,7 +336,7 @@ describe('the trails kind', () => {
 
 describe('the calendar kind (one calendar, ref its id)', () => {
   const ID = '0123456789abcdef';
-  const CAL: CalData = { id: ID, title: '春の旅行', months: ['2027-01'], members: [{ id: '0000000a', name: 'さくら' }], marks: { '0000000a': { '2027-01': 'o'.repeat(31) } }, upd: 'u' };
+  const CAL: CalData = { id: ID, title: '春の旅行', months: ['2027-01'], members: [{ id: '0000000a', name: 'さくら' }], marks: { '0000000a': { '2027-01': 'o'.repeat(31) } }, opts: { type: 'poll', theme: 'plain', to: '' }, upd: 'u' };
 
   it('its one field and its reads; the snapshot is the source’s calendar of the link’s ref (none: null, the relay’s gone)', () => {
     expect(SHARE_KINDS.calendar.reads).toEqual(['cal', 'cal_mark']);

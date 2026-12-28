@@ -10,6 +10,7 @@ import { appIO } from './appIO.ts';
 vi.mock('#lib/sync/storage.ts', async (orig) => ({ ...(await orig<object>()), getKey: () => 'a'.repeat(64) }));
 
 const ID = '0123456789abcdef', M = '01234567';
+const POLL = { type: 'poll', theme: 'plain', to: '' } as const, AVAIL = { type: 'avail', theme: 'fish', to: '陽菜' } as const;
 const CAL = { id: ID, title: '忘年会', months: ['2026-12'], members: [{ id: M, name: 'うめ' }], by: 'A', at: '2026-12-01T00:00:00.000Z', upd: '2026-12-01T00:00:00.000Z' };
 function relay(reply: unknown) {
   const bodies: Record<string, unknown>[] = [];
@@ -20,21 +21,29 @@ function relay(reply: unknown) {
 describe('the actions', () => {
   afterEach(() => configureTransport({ fetch: (...a) => fetch(...a) }));
   it('post cal_list / cal_get / cal_save / cal_del / cal_mark with the member’s key', async () => {
-    const sent = relay({ ok: true });
+    const sent = relay({ ok: true, cals: [], cal: CAL });
     await listCals();
     await getCal(ID);
-    await saveCal({ title: 't', months: ['2027-01'], members: [{ name: 'a' }] });
-    await saveCal({ id: ID, upd: 'u', title: 't', months: ['2027-01'], members: [{ id: M, name: 'a' }] });
+    await saveCal({ title: 't', months: ['2027-01'], members: [{ name: 'a' }], opts: POLL });
+    await saveCal({ id: ID, upd: 'u', title: 't', months: ['2027-01'], members: [], opts: AVAIL });
     await delCal(ID);
     await markCal(ID, M, [['2027-01-02', 'o']]);
     expect(sent()).toEqual([
       { action: 'cal_list' },
       { id: ID, action: 'cal_get' },
-      { title: 't', months: ['2027-01'], members: [{ name: 'a' }], action: 'cal_save' },
-      { id: ID, upd: 'u', title: 't', months: ['2027-01'], members: [{ id: M, name: 'a' }], action: 'cal_save' },
+      { title: 't', months: ['2027-01'], members: [{ name: 'a' }], opts: POLL, action: 'cal_save' },
+      { id: ID, upd: 'u', title: 't', months: ['2027-01'], members: [], opts: AVAIL, action: 'cal_save' },
       { id: ID, action: 'cal_del' },
       { id: ID, m: M, c: [['2027-01-02', 'o']], action: 'cal_mark' }
     ]);
+  });
+  it('a calendar read with its options as the contract reads them (none, from a relay before them: 予定調整)', async () => {
+    relay({ ok: true, cals: [CAL, { ...CAL, opts: AVAIL }] });
+    const r = await listCals();
+    expect(r.ok && r.cals.map((c) => c.opts)).toEqual([POLL, AVAIL]);
+    relay({ ok: true, cal: { ...CAL, opts: { type: 'avail', theme: 'nope', to: 'x'.repeat(40) } }, marks: {}, share: null });
+    const g = await getCal(ID);
+    expect(g.ok && g.cal.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
   });
 });
 
@@ -43,7 +52,7 @@ describe('appIO', () => {
   it('read: cal_get as CalData (by and at dropped, the marks in)', async () => {
     relay({ ok: true, cal: CAL, marks: { [M]: { '2026-12': 'o'.repeat(31) } }, share: null });
     const r = await appIO(ID).read();
-    expect(r).toEqual({ ok: true, data: { id: ID, title: '忘年会', months: ['2026-12'], members: [{ id: M, name: 'うめ' }], marks: { [M]: { '2026-12': 'o'.repeat(31) } }, upd: CAL.upd } });
+    expect(r).toEqual({ ok: true, data: { id: ID, title: '忘年会', months: ['2026-12'], members: [{ id: M, name: 'うめ' }], marks: { [M]: { '2026-12': 'o'.repeat(31) } }, opts: POLL, upd: CAL.upd } });
   });
   it('write: cal_mark’s data; its refusals as the board’s (stale, gone, bad; busy; offline)', async () => {
     const sent = relay({ ok: true, data: { ...CAL, marks: {} } });

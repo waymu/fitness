@@ -10,7 +10,7 @@ import { calSync, type CalIOResult, type CalSaved, type CalStore } from './sync.
 
 const A = 'aaaaaaaa', B = 'bbbbbbbb';
 const cal = (marks: CalData['marks'] = {}, over: Partial<CalData> = {}): CalData => ({
-  id: '0123456789abcdef', title: '新年会', months: ['2027-01', '2027-02', '2027-03'], members: [{ id: A, name: 'さくら' }, { id: B, name: 'たろう' }], marks, upd: 'u1', ...over
+  id: '0123456789abcdef', title: '新年会', months: ['2027-01', '2027-02', '2027-03'], members: [{ id: A, name: 'さくら' }, { id: B, name: 'たろう' }], marks, opts: { type: 'poll', theme: 'plain', to: '' }, upd: 'u1', ...over
 });
 const row = (s: string) => s.padEnd(31, '-');
 
@@ -167,6 +167,10 @@ describe('calSync', () => {
     expect(jan()).toBe('x' + 'o'.repeat(30));
     s.undo();
     expect(jan()).toBe('x' + 'o'.repeat(30));
+    s.fill('clear', '2027-01');
+    s.set('2027-01-02', 'o');
+    s.fill('empty-x', '2027-01');
+    expect(jan()).toBe('xo' + 'x'.repeat(29));
   });
 
   it('hidden: a keepalive of the pending cells not in flight; the next send waits for it', async () => {

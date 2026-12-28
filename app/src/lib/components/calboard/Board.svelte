@@ -12,7 +12,7 @@
   import '#lib/i18n/calboard.ts';
   import { tick, untrack } from 'svelte';
   import { calDates, type CalMark } from '#lib/contract/calendar.ts';
-  import { calWeeks, dayCol, firstMonth } from '#lib/calendar/grid.ts';
+  import { calWeeks, dayCol, shownMonth } from '#lib/calendar/grid.ts';
   import { jpHoliday } from '#lib/calendar/jpHolidays.ts';
   import { bestDays, dayName, dayTally, daysMarked, myMark } from '#lib/calendar/summary.ts';
   import type { CalSync } from '#lib/calendar/sync.svelte.ts';
@@ -30,6 +30,7 @@
   import MonthStepper from './MonthStepper.svelte';
   import NamePick from './NamePick.svelte';
   import Progress from './Progress.svelte';
+  import SaveStatus from './SaveStatus.svelte';
   import WhoRow from './WhoRow.svelte';
   import Phrases from '#lib/components/ui/Phrases.svelte';
 
@@ -39,7 +40,7 @@
   const data = $derived(sync.data);
   const dates = $derived(calDates(data.months));
   let stepped = $state<string | null>(null);
-  const month = $derived(stepped && data.months.includes(stepped) ? stepped : firstMonth(data.months, today));
+  const month = $derived(shownMonth(data.months, stepped, today));
   const weeks = $derived(calWeeks(month));
   const name = $derived(data.members.find((m) => m.id === sync.me)?.name ?? null);
   const input = $derived(sync.mode === 'input' && !!sync.me);
@@ -103,17 +104,9 @@
   }
 </script>
 
-{#snippet status()}
-  <!-- (only what's wrong is shown: a tap's own result is on the grid at once) -->
-  <p class="status" data-cal-status={sync.status}>
-    {#if sync.status === 'offline'}{t('calboard.status.offline', { n: sync.unsent })}
-    {:else if sync.status === 'failed'}{t('calboard.status.failed')} · <button type="button" class="retry" data-cal-retry data-sfx="tick" onclick={() => sync.retry()}>{t('calboard.status.retry')}</button>{/if}
-  </p>
-{/snippet}
-
 <div class="board" class:pad data-cal-board data-mode={sync.mode} bind:this={el}>
   <WhoRow {name} {input} marked={marked > 0} onpick={() => (picking = true)} onedit={edit} ondone={done} />
-  <MonthStepper months={data.months} {month} label={monthLabel(month, { long: true })} onstep={(m) => (stepped = m)}>{@render status()}</MonthStepper>
+  <MonthStepper months={data.months} {month} label={monthLabel(month, { long: true })} onstep={(m) => (stepped = m)}><SaveStatus {sync} /></MonthStepper>
   <div class="wk" aria-hidden="true">{#each WEEK as n (n)}<span class:sat={n === 6} class:sun={n === 7}>{L === 'ja' ? t(`weekday.${n}`) : t(`weekday.${n}`).slice(0, 2)}</span>{/each}</div>
   <div class="grid" data-cal-grid>
     {#each weeks as w, wi (wi)}
@@ -152,12 +145,6 @@
 <style>
   .board { display: flex; flex-direction: column; }
   .pad { padding: 0 calc(12px + var(--safe-right)) calc(var(--safe-bottom) + 32px) calc(12px + var(--safe-left)); }
-  .status { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;
-    font: 600 var(--fs-s)/14px var(--font-ui); color: var(--text-soft); }
-  .status[data-cal-status='failed'] { color: var(--coral-text); }
-  .retry { appearance: none; border: 0; background: none; padding: 0 6px; position: relative; height: 14px; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
-  /* (its hit 44 tall, the line kept 14) */
-  .retry::after { content: ''; position: absolute; inset: -15px 0; }
   .wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; height: 20px; margin-top: 4px; align-items: center; text-align: center; font: 700 var(--fs-s)/1 var(--font-ui); color: var(--text-soft); }
   .wk .sat { color: var(--sky-text); }
   .wk .sun { color: var(--coral-text); }

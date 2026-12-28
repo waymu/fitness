@@ -40,6 +40,8 @@ const marks = (id: string) => api(KEY_A, 'cal_get', { id }).marks as Record<stri
 const mark = (id: string, m: string, c: CalCell[], key = KEY_A) => api(key, 'cal_mark', { id, m, c });
 const friend = (i: Partial<ShareMarkIn> & { t: string; m: string; c: CalCell[] }, shed = false) => store.share.mark({ ip: '203.0.113.7', ...i }, shed);
 const row = (s: string, n: number) => s.padEnd(n, '-');
+const POLL = { type: 'poll', theme: 'plain', to: '' } as const;
+const AVAIL = { type: 'avail', theme: 'fish', to: '陽菜' } as const;
 
 describe('cal_save, cal_list, cal_get, cal_del', () => {
   it('a new calendar: months sorted, members given ids, by and times; its link made with calShareDays (90 here), named by the title', () => {
@@ -147,7 +149,7 @@ describe('the keyed cal_mark (the app’s own: none of the friends’ budgets)',
     const { cal } = made();
     const m = cal.members[0].id;
     const r = mark(cal.id, m, [['2026-12-03', 'o'], ['2026-12-01', 'a']]);
-    expect(r).toEqual({ ok: true, data: { id: cal.id, title: '忘年会', months: ['2026-12', '2027-01'], members: cal.members, marks: { [m]: { '2026-12': row('a-o', 31) } }, upd: cal.upd } satisfies CalData });
+    expect(r).toEqual({ ok: true, data: { id: cal.id, title: '忘年会', months: ['2026-12', '2027-01'], members: cal.members, marks: { [m]: { '2026-12': row('a-o', 31) } }, opts: POLL, upd: cal.upd } satisfies CalData });
     expect(mark(cal.id, m, [['2026-12-03', 'o'], ['2026-12-01', 'a']])).toEqual(r);
     expect(mark(cal.id, m, [['2026-12-03', ''], ['2026-12-01', '']]).data.marks).toEqual({});
     expect(db.sql.exec<{ n: number }>('SELECT count(*) AS n FROM cal_mark').toArray()[0].n).toBe(0);
@@ -330,7 +332,7 @@ describe('the backup’s rows', () => {
     const m = cal.members[0].id;
     mark(cal.id, m, [['2026-12-01', 'o'], ['2027-01-31', 'x']]);
     const d = store.cal.dumpRows();
-    expect(d.cal).toEqual([[cal.id, '忘年会', JSON.stringify(cal.months), JSON.stringify(cal.members), 'A', cal.at, cal.upd]]);
+    expect(d.cal).toEqual([[cal.id, '忘年会', JSON.stringify(cal.months), JSON.stringify(cal.members), 'A', cal.at, cal.upd, JSON.stringify(POLL)]]);
     expect(d.cal_mark).toEqual([[cal.id, m, JSON.stringify({ '2026-12': row('o', 31), '2027-01': row('', 30) + 'x' }), cal.at]]);
     const fresh = storeOf(memSql(), () => now);
     const bad = [['0'.repeat(16), '', '[]', '[]', 'A', cal.at, cal.upd]];
@@ -338,5 +340,61 @@ describe('the backup’s rows', () => {
     expect(fresh.load({ rows: { cal: [...d.cal, ...bad], cal_mark: [...d.cal_mark, ...orphan] } })).toMatchObject({ ok: true, cal: 1, cal_mark: 1, skipped: 2 });
     expect(fresh.load({ rows: { cal: d.cal, cal_mark: d.cal_mark } })).toMatchObject({ ok: true, cal: 0, cal_mark: 0, skipped: 0 });
     expect(fresh.cal.dumpRows()).toEqual(d);
+  });
+
+  it('a dump from before the options (7 columns) loads as 予定調整; a 空き予定 one with its one member, one with none or two skipped', () => {
+    const { cal } = made();
+    const { cal: av } = made(KEY_A, { title: '空き', opts: AVAIL });
+    mark(av.id, av.members[0].id, [['2026-12-24', 'o']]);
+    const d = store.cal.dumpRows();
+    const fresh = storeOf(memSql(), () => now);
+    const old = d.cal.filter((r) => r[0] === cal.id).map((r) => r.slice(0, 7));
+    const avRow = d.cal.find((r) => r[0] === av.id)!;
+    const none = [['2'.repeat(16), ...avRow.slice(1, 3), '[]', ...avRow.slice(4)]];
+    const two = [['3'.repeat(16), ...avRow.slice(1, 3), JSON.stringify([...av.members, { id: 'abcdef01', name: 'x' }]), ...avRow.slice(4)]];
+    expect(fresh.load({ rows: { cal: [...old, avRow, ...none, ...two], cal_mark: d.cal_mark } })).toMatchObject({ ok: true, cal: 2, cal_mark: 1, skipped: 2 });
+    expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: cal.id }, 0)).toMatchObject({ ok: true, cal: { opts: POLL } });
+    expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: av.id }, 0)).toMatchObject({ ok: true, cal: { opts: AVAIL, members: av.members }, marks: { [av.members[0].id]: { '2026-12': row('', 23) + 'o' + row('', 7) } } });
+  });
+});
+
+describe('空き予定 (`avail`): one row, ours; its link only shows it', () => {
+  it('made with its one member (whatever members the draft names), its options kept; listed and read with them', () => {
+    const { cal, share } = made(KEY_B, { opts: AVAIL, members: [{ name: 'ignored' }, { name: 'too' }] });
+    expect(cal.opts).toEqual(AVAIL);
+    expect(cal.members).toHaveLength(1);
+    expect(cal.members[0].id).toMatch(/^[0-9a-f]{8}$/);
+    expect(share).toMatchObject({ kind: 'calendar', ref: cal.id, name: '忘年会' });
+    expect(api(KEY_A, 'cal_list').cals[0]).toMatchObject({ id: cal.id, opts: AVAIL, n: 0 });
+    // (no members needed at all; a poll one's options are the defaults whatever was sent with them)
+    expect(made(KEY_A, { opts: { type: 'avail' }, members: undefined }).cal.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
+    expect(made(KEY_A, { opts: { type: 'poll', theme: 'fish', to: 'x' } }).cal.opts).toEqual(POLL);
+    expect(save(KEY_A, { opts: { type: 'avail', to: 'あ'.repeat(17) } })).toEqual({ ok: false, error: 'bad_request', detail: 'to' });
+    expect(save(KEY_A, { opts: { type: 'other' } })).toEqual({ ok: false, error: 'bad_request', detail: 'opts' });
+  });
+
+  it('an edit changes its title, months, theme and greeting, its member and marks kept; a type change refused (`type`, nothing changed)', () => {
+    const { cal } = made(KEY_A, { opts: AVAIL });
+    const m = cal.members[0].id;
+    expect(mark(cal.id, m, [['2026-12-01', 'o'], ['2027-01-02', 'x']]).ok).toBe(true);
+    now += 1000;
+    const r = save(KEY_B, { id: cal.id, upd: cal.upd, title: '冬の空き', opts: { type: 'avail', theme: 'plain', to: '' }, members: [{ name: 'X' }] });
+    expect(r).toMatchObject({ ok: true, cal: { title: '冬の空き', members: cal.members, opts: { type: 'avail', theme: 'plain', to: '' } } });
+    expect(marks(cal.id)).toEqual({ [m]: { '2026-12': row('o', 31), '2027-01': row('-x', 31) } });
+    expect(save(KEY_A, { id: cal.id, upd: r.cal.upd, members: [{ name: 'さくら' }] })).toEqual({ ok: false, error: 'bad_request', detail: 'type' });
+    expect(logged.at(-1)).toEqual(['cal', { op: 'edit', ok: false, why: 'type' }]);
+    const poll = made();
+    expect(save(KEY_A, { id: poll.cal.id, upd: poll.cal.upd, opts: AVAIL })).toEqual({ ok: false, error: 'bad_request', detail: 'type' });
+    expect(api(KEY_A, 'cal_get', { id: cal.id }).cal).toEqual(r.cal);
+  });
+
+  it('marked by our keys (cal_mark); a friend’s POST /share/mark refused `bad`, nothing applied; its link reads it with its options', async () => {
+    const { cal, share } = made(KEY_A, { opts: AVAIL });
+    const m = cal.members[0].id;
+    expect(mark(cal.id, m, [['2026-12-24', 'o']], KEY_C)).toMatchObject({ ok: true, data: { opts: AVAIL } });
+    expect((await friend({ t: share.token, m, c: [['2026-12-25', 'o']] })).reply).toEqual({ ok: false, error: 'bad' });
+    expect(marks(cal.id)).toEqual({ [m]: { '2026-12': row('', 23) + 'o' + row('', 7) } });
+    const read = await store.share.read({ t: share.token, self: false, ip: '198.51.100.9', ua: 'Mozilla/5.0', cc: 'JP' });
+    expect(read.reply).toMatchObject({ ok: true, kind: 'calendar', data: { cal: { id: cal.id, members: cal.members, opts: AVAIL } } });
   });
 });

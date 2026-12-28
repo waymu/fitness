@@ -11,5 +11,9 @@ export function firstMonth(months: readonly string[], today: string): string {
   return months.find((m) => m >= now) ?? months[months.length - 1];
 }
 
+/** The month shown: the one stepped to while it's still chosen, else firstMonth. */
+export const shownMonth = (months: readonly string[], stepped: string | null, today: string): string =>
+  stepped && months.includes(stepped) ? stepped : firstMonth(months, today);
+
 /** A date's column: 0 Monday … 5 Saturday, 6 Sunday. */
 export const dayCol = (date: string): number => isoWeekday(date) - 1;

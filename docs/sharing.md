@@ -11,8 +11,8 @@ trips and trails, `SHARE_REF`; a calendar's id):
 - `trips`: the whole trips page ([travel](travel.md#sharing)).
 - `trails`: **every trail**: the 14 guide trails and every registered hike standing, anyone's, each with its photos,
   cover and start time.
-- `calendar`: one 予定調整カレンダー (`contract/calendar.ts`, `relay/src/calendar.ts`): `{cal: CalData}` (title, months,
-  members and their packed marks; never who made it). Made with the calendar (`cal_save`; expiry `calShareDays`: the
+- `calendar`: one カレンダー (`contract/calendar.ts`, `relay/src/calendar.ts`): `{cal: CalData}` (title, months,
+  members and their packed marks, its options; never who made it); a 空き予定 one's only read (its marks ours). Made with the calendar (`cal_save`; expiry `calShareDays`: the
   smallest preset past its last month + 14 days), deleted with it (`cal_del`: the token then answers gone `off`);
   `share_list` names it by the calendar's title (`name`, null when the calendar is gone after a restore).
 
@@ -32,8 +32,8 @@ to Pages, never in a Referer.
 - **`POST /share/mark`** `{t, m, c}` (a `calendar` link's only, ≤ 2,048 characters): member `m`'s cells `c` (1..62
   `[date, 'o' | 'a' | 'x' | '']`, `calCellsOf`) applied cell by cell (last writer wins a cell; idempotent) → the whole
   `CalData` (a write is a refresh); 200 `stale` (the member or a date gone: nothing applied); 200 gone (also a body
-  without a token-shaped `t`); 400 `bad` (never retried); busy. Anyone with the link marks as any listed name. Never a
-  visit; unlogged.
+  without a token-shaped `t`); 400 `bad` (never retried); 200 `bad` on a 空き予定 calendar (nothing applied); busy.
+  Anyone with a 予定調整 link marks as any listed name. Never a visit; unlogged.
 - **`GET /share/p/<token>/<key>/<n>?s=th|full`** (`sharePicPath`): the thumb or the picture from `hike_img`, only while
   the share is live and the photo is in its snapshot (else 404); `private, max-age=86400`. Never a visit.
 - All three answer only `SHARE_ORIGINS` (`https://umeway.github.io`, localhost, an `<img>` without an Origin), never

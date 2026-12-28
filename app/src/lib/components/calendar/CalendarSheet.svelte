@@ -1,12 +1,15 @@
 <script lang="ts">
   // カレンダー's sheet, the menu tile's page (docs/calendar.md; its board: "The board"): three levels, the list
-  // (CalendarList), a calendar (LinkCard over calboard/Board; ⋯ 編集 · 削除, 削除 asked first: it takes everyone's marks)
-  // and the form (CalendarForm). Online only (the relay's actions, never queued); read again at each opening.
+  // (CalendarList), a calendar (LinkCard over calboard/Board, a 空き予定 one's over calboard/AvailBoard marking our row;
+  // ⋯ 編集 · 削除, 削除 asked first: it takes everyone's marks) and the form (CalendarForm). Online only (the relay's
+  // actions, never queued); read again at each opening.
   import { untrack } from 'svelte';
   import '#lib/i18n/calendar.ts';
   import { calDataOf, calShareDays, type CalDef, type CalMarks } from '#lib/contract/calendar.ts';
   import { calSync, type CalSync } from '#lib/calendar/sync.svelte.ts';
   import Board from '../calboard/Board.svelte';
+  import AvailBoard from '../calboard/AvailBoard.svelte';
+  import { availMember } from '#lib/calendar/avail.ts';
   import FullTitle from '../calboard/FullTitle.svelte';
   import { appIO, calStore } from './appIO.ts';
   import { shareState, type ShareRow } from '#lib/contract/share.ts';
@@ -81,7 +84,11 @@
     // (a disposed board's late gone is no word on the calendar shown now)
     const made: CalSync = calSync(appIO(d.id, () => void (sync === made && gone(d.id))), d, calStore(d.id));
     sync = made;
+    // (a 空き予定 one: our one row is the name marking, always)
+    const one = d.opts.type === 'avail' ? availMember(d) : null;
+    if (one && made.me !== one) made.setMe(one);
   }
+  const avail = $derived(shown?.cal.opts.type === 'avail');
   /** The calendar `id`'s page (or its form) is the one shown: a reply for any other is dropped. */
   const showing = (id: string) => !!top && top.id === id;
   // (closed, or back on the list: the board's saving and polling stop; its unsent marks stay in its store)
@@ -216,8 +223,8 @@
                 <LoadError onretry={() => void read(top.id)} data-cal-failed />
               {:else if shown}
                 <FullTitle title={shown.cal.title} {root} />
-                {#if sync?.mode !== 'input'}<LinkCard share={liveShare} title={shown.cal.title} busy={linkBusy} onmake={() => void makeLink()} />{/if}
-                {#if sync}<Board {sync} />{/if}
+                {#if avail || sync?.mode !== 'input'}<LinkCard share={liveShare} title={shown.cal.title} busy={linkBusy} onmake={() => void makeLink()} />{/if}
+                {#if sync}{#if avail}<AvailBoard {sync} edit />{:else}<Board {sync} />{/if}{/if}
               {:else}
                 <p class="none" aria-busy="true"><Phrases text={t('cal.loading')} /></p>
               {/if}

@@ -41,7 +41,7 @@ export const calStore = (key: string): CalStore & { clear(): void } => ({
   save: (s) => void writeJson(localKV(), key, s),
   clear: () => remove(localKV(), key)
 });
-export type CalFill = 'empty-o' | 'weekdays-o' | 'weekends-o' | 'clear';
+export type CalFill = 'empty-o' | 'empty-x' | 'weekdays-o' | 'weekends-o' | 'clear';
 export interface CalSync {
   readonly data: CalData; readonly me: string | null; readonly mode: 'input' | 'results';
   readonly status: 'idle' | 'saving' | 'saved' | 'offline' | 'failed'; readonly unsent: number;
@@ -195,7 +195,7 @@ class Sync implements CalSync {
     const was: CalCell[] = [], cells: CalCell[] = [];
     for (const d of calDates([month])) {
       const cur = markAt(row, d), wk = dayCol(d) < 5;
-      const v = kind === 'clear' ? '' : kind === 'empty-o' ? (cur || 'o') : (kind === 'weekdays-o') === wk ? 'o' : cur;
+      const v = kind === 'clear' ? '' : kind === 'empty-o' ? (cur || 'o') : kind === 'empty-x' ? (cur || 'x') : (kind === 'weekdays-o') === wk ? 'o' : cur;
       if (v === cur) continue;
       was.push([d, cur]);
       cells.push([d, v]);

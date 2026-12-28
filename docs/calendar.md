@@ -1,9 +1,13 @@
-# 予定調整カレンダー
+# カレンダー
 
-A scheduling calendar we share with friends: chosen months (≤ 6) and names we set (≤ 30). Friends open the link and
-mark days ○ · △ · ✕ as one of the names (pick only; the link is the capability). Record and `POST /share/mark`:
-[sharing](sharing.md); the model `contract/calendar.ts` (rows packed a char a day; ≤ 62 cells a write, last writer
-wins).
+A calendar we share with friends by its link: chosen months (≤ 6), of one of two types (`opts.type`, fixed once made;
+the form's 種類):
+- **予定調整** (`poll`): names we set (≤ 30); friends open the link and mark days ○ · △ · ✕ as one of the names (pick
+  only; the link is the capability).
+- **空き予定** (`avail`, [below](#空き予定)): one row, ours, ○ · ✕ a day; friends only see it.
+
+Record and `POST /share/mark`: [sharing](sharing.md); the model `contract/calendar.ts` (rows packed a char a day; ≤ 62
+cells a write, last writer wins).
 
 ## The board
 
@@ -29,3 +33,22 @@ drops; gone: the link's card. Reads on visible or focus (≥ 15 s apart) and eve
 `pub/calendar/CalendarShare.svelte`: the title bar (日本 | EN) over the board, opening on results; `markWrite.ts`
 writes; the name and unsent cells in localStorage `cal:<FNV-1a of the token>` (`storage.ts` `VIEWER`), never the
 token.
+
+## 空き予定
+
+Our free days for friends to see (umeway/ume's page, where anyone with it could write).
+- **Record:** one member the relay makes and keeps (`わたしたち`, never shown); `opts` `{type: 'avail', theme: 'plain' |
+  'fish', to}` (`to`: the greeting's name, ≤ 16). The link's `POST /share/mark` answers `bad` (`CalCore.apply` `friend`).
+- **Form:** 種類 (new only), タイトル, 月, 呼びかけ（任意） (「陽菜、会いたいよ！」 said under it), 魚のテーマ (a switch).
+- **App:** the link row over `calboard/AvailBoard.svelte`: ○ or ✕ large (no counts), the key (○ 空いてる n日 · ✕ 予定あり
+  n日); a tap cycles ○ → ✕ → 未入力 ([Saving](#saving)); この月をまとめて 平日を○ · 土日を○ · 未入力を✕ · 消す. The app's look.
+- **Viewer:** `pub/calendar/AvailShare.svelte`, reads only (nothing written or kept): the title bar, the greeting, the
+  board; fish, [the fish theme](#the-fish-theme). ~5.5 KB gz.
+
+## The fish theme
+
+`pub/calendar/FishScene.svelte` + `lib/calendar/fish.ts` (ume's `fish.js` ported: a seed, the same fish), one chunk
+(~6.7 KB gz) loaded with a fish-themed link: the month's sea (following the month shown), sky flowers, bubbles (none
+with reduced motion), the month's two fish round the title's sign and the greeting's bubble, the board on paper (a fish
+a day, flowers outside the month), 日本 | EN and the signpost. No image file or font: each fish an `<img>` of an SVG
+`data:` URL (no `{@html}`), the phone's rounded Gothic.

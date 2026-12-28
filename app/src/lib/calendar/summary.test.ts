@@ -6,7 +6,7 @@ import { allIn, answered, bestDays, dayTally, rowMarked, tintOf } from './summar
 
 const ids = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd'];
 const data = (marks: CalData['marks']): CalData => ({
-  id: '0123456789abcdef', title: 't', months: ['2027-01', '2027-02'], members: ids.map((id, i) => ({ id, name: `n${i}` })), marks, upd: 'u'
+  id: '0123456789abcdef', title: 't', months: ['2027-01', '2027-02'], members: ids.map((id, i) => ({ id, name: `n${i}` })), marks, opts: { type: 'poll', theme: 'plain', to: '' }, upd: 'u'
 });
 
 describe('summary', () => {

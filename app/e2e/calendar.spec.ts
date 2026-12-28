@@ -7,6 +7,7 @@
 // deleted on another phone (opening, saving, the board's write): back to the list, said, the kept name gone; a draft asks
 // before ‹ ✕; a link turned off made again for calShareDays' days; a 7th month's hint; まとめて追加; 削除 asks, then the
 // link is gone; offline says so; the 共有 page lists the link as カレンダー; nothing wider than the screen at 375 and 393.
+// A 空き予定 one: made from the form, our row marked by taps, edited keeping its type and marks.
 // WebKit taps. Shots at 393×659 and 375×667 (SHOTS=<dir>).
 import { expect, howOf, test, type Browser, type How, type Page } from './fixtures.ts';
 import { newRecord, phone as recPhone } from './record.ts';
@@ -86,6 +87,71 @@ test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31
   await expect(row).toContainText('1月（2027）');
   await expect(row).toContainText('メンバー 25人');
   await expect(row.locator('[data-cal-row-link="live"]')).toBeVisible();
+});
+
+test('空き予定: made from the form (種類, 呼びかけ, 魚のテーマ; no members), a tap cycles ○ → ✕ → 未入力 straight to the record, the link row stays; listed as 空き予定; 編集 keeps the type and its marks', async ({ browser, browserName }) => {
+  const how = howOf(browserName), rec = newRecord();
+  const a = await phone(browser, rec, 'A', how === 'tap');
+  await openCal(a, how);
+  await sheet(a).locator('[data-cal-new]')[how]();
+  const form = sheet(a).locator('[data-cal-form="new"]');
+  await form.locator('[data-cal-type="avail"]')[how]();
+  await expect(form).toHaveAttribute('data-cal-type', 'avail');
+  await expect(form.locator('[data-cal-paste]')).toHaveCount(0);
+  await expect(form.locator('[data-cal-type-note]')).toContainText('友だちは見るだけ');
+  await form.locator('[data-cal-title]').fill('冬の空き予定');
+  await form.locator('[data-cal-month="2027-01"]')[how]();
+  await form.locator('[data-cal-to]').fill('陽菜');
+  await expect(form.locator('[data-cal-hi]')).toContainText('「陽菜、会いたいよ！」');
+  await form.locator('[data-cal-fish]')[how]();
+  await expect(form.locator('[data-cal-fish]')).toHaveAttribute('aria-checked', 'true');
+  if (process.env.SHOTS) await shot(a, `calendar-avail-form-${browserName}`);
+  await verb(a)[how]();
+  await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
+  const board = sheet(a).locator('[data-cal-board]');
+  await expect(board).toHaveAttribute('data-cal-type', 'avail');
+  await expect(board).toHaveAttribute('data-mode', 'input');
+  await expect(sheet(a).locator('[data-cal-pick], [data-cal-done]')).toHaveCount(0);
+  await expect(sheet(a).locator('[data-cal-link="live"]')).toBeVisible();
+  const day = (d: string) => sheet(a).locator(`[data-day="${d}"]`);
+  await day('2027-01-02')[how]();
+  await expect(day('2027-01-02')).toHaveAttribute('data-mark', 'o');
+  await day('2027-01-02')[how]();
+  await expect(day('2027-01-02')).toHaveAttribute('data-mark', 'x');
+  await day('2027-01-03')[how]();
+  await day('2027-01-04')[how]();
+  await day('2027-01-04')[how]();
+  await day('2027-01-04')[how]();
+  await expect(day('2027-01-04')).toHaveAttribute('data-mark', 'none');
+  await expect(sheet(a).locator('[data-cal-key] [data-key="o"]')).toContainText('1日');
+  const id = (await call(a, { action: 'cal_list' })).cals[0].id as string;
+  const read = () => call(a, { action: 'cal_get', id });
+  await expect.poll(async () => Object.values((await read()).marks as Record<string, Record<string, string>>)[0]?.['2027-01']?.slice(0, 4)).toBe('-xo-');
+  expect((await read()).cal.opts).toEqual({ type: 'avail', theme: 'fish', to: '陽菜' });
+  expect((await read()).cal.members).toHaveLength(1);
+  if (process.env.SHOTS) await shot(a, `calendar-avail-board-${browserName}`);
+  // この月をまとめて: 未入力を✕, then 取り消す
+  await sheet(a).locator('[data-cal-bulk] [data-action="empty-x"]')[how]();
+  await expect(day('2027-01-20')).toHaveAttribute('data-mark', 'x');
+  await expect(day('2027-01-03')).toHaveAttribute('data-mark', 'o');
+  // ‹ the list: 空き予定 where a poll's members are
+  await sheet(a).locator('[data-nav-back]')[how]();
+  await expect(sheet(a).locator('[data-cal-row]')).toContainText('空き予定');
+  await expect(sheet(a).locator('[data-cal-row]')).not.toContainText('メンバー');
+  // 編集: no 種類, its greeting and theme as saved; the theme off, the marks kept
+  await sheet(a).locator(`[data-cal-row="${id}"]`)[how]();
+  await sheet(a).locator('[data-cal-more]')[how]();
+  await a.locator('dialog[open] [data-cal-act-edit]')[how]();
+  const edit = sheet(a).locator('[data-cal-form="edit"]');
+  await expect(edit).toHaveAttribute('data-cal-type', 'avail');
+  await expect(edit.locator('[data-cal-type]')).toHaveCount(0);
+  await expect(edit.locator('[data-cal-to]')).toHaveValue('陽菜');
+  await edit.locator('[data-cal-fish]')[how]();
+  await expect(edit.locator('[data-cal-fish]')).toHaveAttribute('aria-checked', 'false');
+  await verb(a)[how]();
+  await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
+  await expect.poll(async () => (await read()).cal.opts.theme).toBe('plain');
+  expect(Object.values((await read()).marks as Record<string, Record<string, string>>)[0]['2027-01'].slice(1, 3)).toBe('xo');
 });
 
 test('the board: a name picked, a day tapped goes to the record (cal_mark); the name kept on this phone', async ({ browser, browserName }) => {

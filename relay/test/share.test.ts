@@ -722,7 +722,7 @@ describe('a `calendar` share (the ref per kind: the calendar’s id)', () => {
     const { cal: c, share } = cal();
     api(KEY_A, 'cal_mark', { id: c.id, m: c.members[0].id, c: [['2026-12-24', 'o']] });
     const r = await read(share.token);
-    expect(r.reply).toEqual({ ok: true, kind: 'calendar', ref: c.id, exp: share.exp, data: { cal: { id: c.id, title: '旅行', months: ['2026-12'], members: c.members, marks: { [c.members[0].id]: { '2026-12': '-'.repeat(23) + 'o' + '-'.repeat(7) } }, upd: c.upd } } });
+    expect(r.reply).toEqual({ ok: true, kind: 'calendar', ref: c.id, exp: share.exp, data: { cal: { id: c.id, title: '旅行', months: ['2026-12'], members: c.members, marks: { [c.members[0].id]: { '2026-12': '-'.repeat(23) + 'o' + '-'.repeat(7) } }, opts: { type: 'poll', theme: 'plain', to: '' }, upd: c.upd } } });
     expect(r.why).toBe('counted');
     db.sql.exec('DELETE FROM cal');
     expect((await read(share.token, { ip: '198.51.100.5' })).reply).toEqual(SHARE_GONE);

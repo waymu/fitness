@@ -172,7 +172,7 @@ export class StoreCore {
       // (a `trips` link's snapshot: the packing query alone, its four event types; built again when they change; a
       // `calendar` link's: its calendar's rows)
       source: { pack: (trip) => this.books.packBook(trip), calendar: (id) => this.cal.data(id) },
-      mark: (cal, m, c) => this.cal.apply(cal, m, c),
+      mark: (cal, m, c) => this.cal.apply(cal, m, c, true),
       himg: (id) => this.imgGet('hike', id),
       kv: io.kv, dayMax: io.shareDayMax,
       log: (e, d) => io.log?.(e, d)

@@ -16,6 +16,8 @@ a decision is deliberate: edit its line, never let it drift.
 - **The record takes only what the app reads:** known types and persons only. Why: no code for rows nobody produces.
 - **予定調整カレンダー** ([calendar](calendar.md)): side tables, a member's marks one row patched per cell; friends pick
   only our names. Why: cheap rows, no lost edits, a delete takes its links.
+- **空き予定** ([calendar](calendar.md#空き予定)): a calendar type, not a page of its own: our one row, its link
+  read-only (the relay refuses a friend's mark), the fish theme a switch drawn in code. Why: one model, link and viewer.
 - **Live room on Cloudflare:** a WebSocket relays small intents, never positions or the record
   ([backend](backend.md#live-relay)). Why: an outage loses liveness, not data; Free plan, hibernation, ~20 ms.
 - <a id="relay-versions-side-by-side"></a>**Relay versions side by side:** every version in `LIVE_VS`; drop one once

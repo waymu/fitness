@@ -28,8 +28,9 @@ in the dump, `hike_img` in its own bundles ([runbook §6](ops/runbook.md#6-backu
 | `events` | `at`, `person`, `id`, `type`, `data` (JSON) | `event` / `events`; `id` client-generated |
 | `uploads` | `at`, `person`, `status`, `bytes`, `error` | `ingest`'s audit (never the body or key); 60 days |
 
-Side tables (never synced) include 予定調整カレンダー's `cal` (`months`, `members` JSON) and `cal_mark` (a row a member,
-`marks` a packed `CalRow`), `relay/src/calendar.ts`.
+Side tables (never synced) include カレンダー's `cal` (`months`, `members`, `opts` JSON: the type, 予定調整 or 空き予定, and a
+空き予定 one's theme and greeting; a row from before 2026-12-28 `{}`) and `cal_mark` (a row a member, `marks` a packed
+`CalRow`), `relay/src/calendar.ts`.
 
 ## Events
 Exactly `EVENT_TYPES` (else `bad_request`); `data` ≤ 20,000 chars (`wnote` 140,000, `hike_trk` 60,000), else
@@ -80,12 +81,12 @@ relay first. **The look** ([players.md](players.md), `contract/look.ts`): `look`
 | `snapshot` | `since?`, `fseq?`, `rev?` (the cache's epoch: another, the head alone), `page?` (≤ `SNAPSHOT_PAGE_MAX`; absent: one page of that many; the phones ask `SNAPSHOT_PAGE`), `after?` | `{ok, me, now, rev, rows, next?, ledgers?, field?}` |
 | `uploads` / `whoami` / `health` | (`health`: no key) | last 20 audit rows / `{me, build}` / `{build}` |
 | `share_*` | 共有's: [sharing](sharing.md#the-model) (`contract/share.ts`) | |
-| `cal_*` | 予定調整カレンダー: [below](#calendar-api) | |
+| `cal_*` | カレンダー: [below](#calendar-api) | |
 | `paircode` / `pairredeem` / `finlog` | the money's ([finance](finance.md#api)): a code redeems for the member's own key; `snapshot` `kinds: 'fin'` its rows alone | |
 
-<a id="calendar-api"></a>**予定調整カレンダー** (any key): `cal_list`, `cal_get`, `cal_save` (an edit's `upd` must match;
-a new one makes its link), `cal_del` (its links too), `cal_mark`; shapes and refusals in `contract/calendar.ts` and
-`relay/src/calendar.ts`.
+<a id="calendar-api"></a>**カレンダー** (any key): `cal_list`, `cal_get`, `cal_save` (an edit's `upd` must match and its
+type stay, else `type`; a new one makes its link, a 空き予定 one its one member), `cal_del` (its links too), `cal_mark`;
+shapes and refusals in `contract/calendar.ts` and `relay/src/calendar.ts`.
 
 <a id="groups"></a>A **group** (the shop's 全部, a room's change) commits all or none (`detail: 'group'`). **Keys:**
 `KEY_A`, `KEY_B`, `KEY_C` (guest `G`), one per person (お金's pairing hands out the same), constant-time;
