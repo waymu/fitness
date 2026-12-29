@@ -103,12 +103,12 @@ export const dueHealth = (scheduledTime: number, active = false): ('health' | 'i
 };
 export const healthDispatchUrl = (wf: string) => `${REPO_URL}/actions/workflows/${wf}.yml/dispatches`;
 /** A health workflow's runs this recent are asked about before its dispatch: one unfinished (queued for a runner,
- *  running, or waiting on the workflow's concurrency group) means none is sent. A dispatch then would only wait behind
- *  it, and the next tick's (or the schedule's) take its place as `cancelled`: GitHub keeps one pending run a group
- *  (its-health 12-15 21:00, 12-16 00:00 and 00:15, health 12-15 16:45: the account's 20 runners full, a run's job
- *  queued 20-35 min). Older is GitHub's ghost (47900834892: "queued", never started), ignored; and 90 min stays under
- *  health.yml's dispatch_stopped (120 min since its-bot's newest dispatched run). */
-export const HEALTH_OPEN_MS = 90 * 60_000;
+ *  running, or waiting on the workflow's concurrency group) means none is sent: a dispatch then would only wait behind
+ *  it (GitHub keeps one pending run a group: its-health 12-15/16, the account's 20 runners full, a job queued 20-35
+ *  min). GitHub's word lasts ARRIVE_MS, as the runner's does (rules.ts): older, a run holds no dispatch back, whether
+ *  GitHub's ghost (47900834892: "queued" since 12-07, never started) or delayed (12-29: its-health 52452991784, no job
+ *  for 40 min, held the alert's dispatches back); the new one waits in the group at worst. */
+export const HEALTH_OPEN_MS = ARRIVE_MS;
 /** One page holds the window's runs: a dispatch each 15 min at most, the schedule's few, a hand's. */
 export const healthRunsUrl = (wf: string, scheduledTime: number) =>
   `${REPO_URL}/actions/workflows/${wf}.yml/runs?created=${since(scheduledTime - HEALTH_OPEN_MS)}&per_page=30`;

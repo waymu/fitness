@@ -529,7 +529,11 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
   const d = rec.dispatch;
   const lastSeen = r?.lastSeen ?? 0;
   const sinceDispatch = d && lastSeen < d.at;   // no report since 開始
-  const starting = active && !!sinceDispatch && now - d.at < START_GRACE_SEC * 1000;
+  // the silence the alert counts: since the last report, or since the bot was set going (開始, a settings save: idle
+  // days before a wake are no outage); past LATE_AFTER_SEC, `late` whatever is on its way (a dispatch is no runner)
+  const quietSince = Math.max(lastSeen, rec.control?.action === 'start' ? rec.control.at : 0, rec.settings.updatedAt ?? 0);
+  const silentLong = active && !!r && now - quietSince > LATE_AFTER_SEC * 1000;
+  const starting = active && !!sinceDispatch && now - d.at < START_GRACE_SEC * 1000 && !silentLong;
   const ban = rec.events.important.findLast((e) => e.kind === 'ban');
   // the run that holds the lease still applies settings older than the saved ones
   const saved = rec.settings.updatedAt;
@@ -551,7 +555,7 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
     dispatch_failed: [active && !!sinceDispatch && !d.ok, 'degraded'],
     starting: [starting, 'starting'],
     never_ran: [active && !starting && !r, 'late'],
-    runner_silent: [active && !starting && !!r && now - r.lastSeen > LATE_AFTER_SEC * 1000, 'late'],
+    runner_silent: [silentLong, 'late'],
     banned: [!!ban && (r?.okSeenAt ?? 0) <= ban.t, 'failing'],
     scan_failing: [scanFailing, stalled ? 'failing' : 'degraded'],
     solve_failing: [solveFailing, stalled ? 'failing' : 'degraded'],

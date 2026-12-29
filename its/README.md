@@ -179,7 +179,10 @@ repo secret) keeps one `its-alert` issue open on `late` / `failing`, `human_need
 `mail_failing`, `settings_stale` or `unsynced` for 30+ min, or `health_unreachable` (two failed reads), and closes
 it when healthy. `scan_failing` / `solve_failing` are `degraded` for a blip and `failing` once stalled: no good read,
 or no good solve, for `STALL_AFTER_SEC` (an hour) while runners kept reporting, a run handoff included (rules.ts
-`runnerOf`'s stamps); the page and the Jobs page's ITS bot row then say 不調: no recovery for over an hour. The watchdog's `runner_silent` push is the faster alert. The verdict is the first of the contract's `REASONS`. **Outcome codes**: runner/README.md
+`runnerOf`'s stamps); the page and the Jobs page's ITS bot row then say 不調: no recovery for over an hour. `late`
+(`runner_silent`) is the heartbeat: no report for `LATE_AFTER_SEC` (20 min) while the bot should run, counted from
+the last report or from 開始 / a settings save after idle days, whatever is on its way (a dispatch is no runner: 12-29
+read `healthy` through 34 silent min). The watchdog's `runner_silent` push comes a few minutes sooner. The verdict is the first of the contract's `REASONS`. **Outcome codes**: runner/README.md
 "Outcome codes".
 
 | Reason | Do |

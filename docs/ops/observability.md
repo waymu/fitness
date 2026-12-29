@@ -88,7 +88,9 @@ both itself).
 - the money check drifted (`finDrift`); the friends' daily budget reached (`shareFull`);
 - the relay, record or site down;
 - the friends' site unpublished 3 days (`umeway_publish_stale`, [runbook §14](runbook.md#14-the-friends-site)): the
-  issue only, the run stays green.
+  issue only, the run stays green;
+- a run of this repo queued over an hour, not a known ghost (`stuck_runs`, [runbook §2](runbook.md#2-check-the-backend)):
+  the issue only.
 
 A green run closes it. Token: `openssl rand -hex 32` → `npx wrangler secret put HEALTH_TOKEN` (and `--env test`),
 `gh secret set HEALTH_TOKEN`.

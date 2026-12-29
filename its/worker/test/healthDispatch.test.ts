@@ -81,11 +81,11 @@ describe('the health workflows dispatched by the cron', () => {
     expect(await dispatchHealth('tok', at('09:15'))).toEqual([{ wf: 'places-pull', st: 204 }]);
     expect(f.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => c[0])).toEqual([healthDispatchUrl('places-pull')]);
     expect(line.mock.calls.flat().sort()).toEqual(['its health-dispatch skip wf=health why=in_progress', 'its health-dispatch skip wf=its-health why=queued']);
-    // the runs asked: each workflow's created in the last 90 min, one page
+    // the runs asked: each workflow's created in the last ARRIVE_MS (25 min), one page
     const asked = f.mock.calls.filter((c) => !c[1]?.method).map((c) => c[0]);
     expect(asked).toEqual(['health', 'its-health', 'places-pull'].map((wf) => healthRunsUrl(wf, at('09:15'))));
-    expect(asked[0]).toBe(`https://api.github.com/repos/waymu/fitness/actions/workflows/health.yml/runs?created=${encodeURIComponent('>=2026-11-14T07:45:00Z')}&per_page=30`);
-    expect(at('09:15') - HEALTH_OPEN_MS).toBe(at('07:45'));
+    expect(asked[0]).toBe(`https://api.github.com/repos/waymu/fitness/actions/workflows/health.yml/runs?created=${encodeURIComponent('>=2026-11-14T08:50:00Z')}&per_page=30`);
+    expect(at('09:15') - HEALTH_OPEN_MS).toBe(at('08:50'));
     // the booker active, its-health at :30: waiting on the group (pending) is unfinished too
     runs = runsOf({ 'its-health': ['pending'] });
     expect(await dispatchHealth('tok', at('09:30'), true)).toEqual([]);

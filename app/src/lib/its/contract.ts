@@ -294,8 +294,11 @@ export type Reason =
   | 'mail_failing'    // auto-confirm is on and the runner's last IMAP check failed (holds wait for a person)
   | 'settings_stale'; // the running run hasn't applied the saved settings for SETTINGS_STALE_SEC
 export const REASONS: readonly Reason[] = ['mode_off', 'paused', 'no_dates', 'restart_cap', 'dispatch_failed', 'starting', 'never_ran', 'runner_silent', 'banned', 'scan_failing', 'solve_failing', 'unsynced', 'human_needed', 'mail_failing', 'settings_stale'];
-/** Runs start every 30 min (schedule) and last ~5.5 h; silence past this while not stopped is `late`. */
-export const LATE_AFTER_SEC = 45 * 60;
+/** A runner reports every 30 s, and the Worker hands off at each run's end; silence past this while the bot should run
+ *  (since the last report, or since it was set going: 開始, a settings save) is `late`, whatever is on its way: a
+ *  dispatch is no runner (12-29: one that never came, 34 min of `healthy`). The alert (its-health.yml) and the page's
+ *  live runner use it. Longer than START_GRACE_SEC, a dispatched run's time to report. */
+export const LATE_AFTER_SEC = 20 * 60;
 /** `scan_failing` / `solve_failing` are `degraded` for a blip, `failing` (the alert: its-health.yml) once stalled: no
  *  good scan, or no good solve, for this long while reports kept coming, from run to run. */
 export const STALL_AFTER_SEC = 60 * 60;

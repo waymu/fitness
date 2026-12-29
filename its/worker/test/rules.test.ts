@@ -47,9 +47,23 @@ describe('verdictOf', () => {
     // a report after the dispatch: started
     expect(verdict(rec({ dispatch: { ...d, at: NOW - 20_000 } })).reasons).toEqual([]);
     const old = runner({ lastSeen: NOW - 3 * HOUR });
-    expect(verdict(rec({ runner: old, dispatch: d }))).toEqual({ verdict: 'starting', reasons: ['starting'] });
     expect(verdict(rec({ runner: old }))).toEqual({ verdict: 'late', reasons: ['runner_silent'] });
     expect(verdict(rec({ runner: runner({ lastSeen: NOW - LATE_AFTER_SEC * 1000 + 1 }) })).reasons).toEqual([]);
+  });
+
+  it('runner_silent: past LATE_AFTER_SEC, late whatever is on its way; the silence counts from a wake (開始, a save), not idle days', () => {
+    const d = { at: NOW - MIN, ok: true, status: 204 };
+    const old = runner({ lastSeen: NOW - 3 * HOUR });
+    const stale = { ...settings, updatedAt: NOW - 4 * HOUR };
+    // a dispatch during a long silence (the watchdog's, a handoff's): no runner yet, so late, not starting
+    expect(verdict(rec({ runner: old, dispatch: d, settings: stale }))).toEqual({ verdict: 'late', reasons: ['runner_silent'] });
+    // set going a minute ago after idle days (開始, or a save adding a date): starting, then late LATE_AFTER_SEC after it
+    const start = { action: 'start' as const, by: 'A' as const, at: NOW - MIN };
+    expect(verdict(rec({ runner: old, dispatch: d, settings: stale, control: start }))).toEqual({ verdict: 'starting', reasons: ['starting'] });
+    expect(verdict(rec({ runner: old, dispatch: d, settings: { ...settings, updatedAt: NOW - MIN } })).verdict).toBe('starting');
+    expect(verdict(rec({ runner: old, dispatch: d, settings: stale, control: start }), 'on', NOW + LATE_AFTER_SEC * 1000)).toEqual({ verdict: 'late', reasons: ['runner_silent'] });
+    // a 停止's time is no wake
+    expect(verdict(rec({ runner: old, settings: stale, control: { ...start, action: 'stop' } })).reasons).toEqual(['runner_silent']);
   });
 
   it('dispatch_failed: the dispatch was refused and no report has come since', () => {

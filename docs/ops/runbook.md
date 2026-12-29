@@ -53,6 +53,14 @@ Red: one down, `dispatch_stopped` (its-bot's cron or App token, its/README.md "G
 (`cronAt` > 2 h). `/health`'s `wx` stale (`age` > ~35 min or `hours` < 30): `npm run logs -- --event cron.wx
 --since 2d`, admin op `{"op":"wx","refresh":true}` (`relay/scripts/admin.ts`). Rows vs the plan: `npm run logs -- stats`.
 
+**Stuck runs** (`stuck_runs`, the issue only): `gh api "repos/waymu/fitness/actions/runs?status=queued"`, and per
+run `gh api repos/waymu/fitness/actions/runs/<id>/jobs --jq .total_count`. Jobs listed but waiting: the account's 20
+concurrent jobs are busy (`gh api repos/huangwaylon/ft-scrape/actions/runs?status=in_progress`; ft-scrape isn't
+ours: tell the user). No job: GitHub's delay (12-29: two runs got theirs 40 min late) or its ghost (never: cancel and
+force-cancel answer 409, delete 403). A ghost blocks nothing (the watchdog and the health dispatches trust a run 25 min
+at most, its/README.md "Watchdog"); after a day with no job, add its id to `KNOWN_GHOSTS` in health.yml. Only GitHub
+Support can delete one.
+
 ## 3. Rotate a key
 `openssl rand -hex 32` into the password manager; `npx wrangler secret put KEY_A` (or `KEY_B`) from `relay/`, `gym/`
 and `its/worker/` (the old key fails at once); the person pastes it on the pairing screen and in their Shortcut's

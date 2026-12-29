@@ -109,8 +109,20 @@ jobs:
             ud=$(( (now - u) / 3600 ))
             [ "$ud" -le 72 ] || uw="umeway_publish_stale: the friends' site last published $ud h ago (umeway.github.io publish.yml: re-enable its schedule or run it, runbook §14)"
           fi
-          echo "dispatched $d min ago; the relay's cron $m min ago; umeway published $ud h ago"
-          { echo "why=$why"; echo "uw=$uw"; echo "counts=dispatched $d min ago; relay cron $m min ago; umeway published $ud h ago"; } >> "$GITHUB_OUTPUT"
+          # runs of this repo queued over an hour (docs/ops/runbook.md §2 "Stuck runs"): GitHub's ghost (queued with no
+          # job, no cancel or delete takes) or a long delay, or the account's 20 jobs busy (ft-scrape's backfill): in the
+          # alert, never red. KNOWN_GHOSTS: the ones GitHub left for good (harmless: GitHub's word lasts ARRIVE_MS,
+          # its/README.md "Watchdog"); a new one, once checked (its /jobs total_count 0 for a day, a cancel 409), goes here.
+          KNOWN_GHOSTS="47900834892 47899773775 47899773552"
+          q=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=queued&per_page=100" \
+            --jq "[.workflow_runs[] | select((.created_at | fromdateiso8601) < $now - 3600) | .id | tostring] | join(\" \")" 2>/dev/null) || q='?'
+          if [ "$q" = '?' ]; then qn='?'; echo "::warning::the queued runs could not be read"
+          else
+            qn=$(for id in $q; do case " $KNOWN_GHOSTS " in (*" $id "*) ;; (*) echo "$id" ;; esac; done | wc -l | tr -d ' ')
+            [ "$qn" -eq 0 ] || uw="${uw:+$uw; }stuck_runs: $qn run(s) of this repo queued over 1 h (GitHub's ghost or delay, or the account's 20 jobs busy: runbook §2)"
+          fi
+          echo "dispatched $d min ago; the relay's cron $m min ago; umeway published $ud h ago; $qn run(s) queued over 1 h"
+          { echo "why=$why"; echo "uw=$uw"; echo "counts=dispatched $d min ago; relay cron $m min ago; umeway published $ud h ago; queued over 1 h $qn"; } >> "$GITHUB_OUTPUT"
 
       - name: The log's alert
         if: always()

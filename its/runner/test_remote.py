@@ -2599,7 +2599,7 @@ def test_scan_history(port):
 def test_workflow_timings():
     """its-runner.yml's timings nest (parsed by hand: the stdlib has no YAML): the last hold ITS_RUN_MIN after the
     start, plus main.py's drain and a margin, inside the Run step's timeout, inside the job's; the Worker's LATE_AFTER
-    longer than the schedule's period; the gate skips ticks while a run younger than ITS_RUN_MIN − one period is in
+    longer than START_GRACE; the gate skips ticks while a run younger than ITS_RUN_MIN − one period is in
     progress, the run job alone holds the concurrency group; nothing here dispatches (the Worker hands off at a run's
     time_up end, the detail main.py ends a deadline with); its.yml runs on a change to it; its-health.yml is inert
     without its secret and reads no other."""
@@ -2627,8 +2627,9 @@ def test_workflow_timings():
     minutes = sorted(int(m) for m in re.search(r"cron: '([0-9,]+) \* \* \* \*'", y).group(1).split(','))
     period = min((b - a) % 60 or 60 for a, b in zip(minutes, minutes[1:] + minutes[:1]))
     ts = open(os.path.join(root, 'app', 'src', 'lib', 'its', 'contract.ts'), encoding='utf-8').read()
-    late = num(r'export const LATE_AFTER_SEC = (\d+) \* 60;', ts)
-    check('workflow: LATE_AFTER is longer than the schedule\'s period', late > period, f'{late} vs {period}')
+    late, grace = num(r'export const LATE_AFTER_SEC = (\d+) \* 60;', ts), num(r'export const START_GRACE_SEC = (\d+) \* 60;', ts)
+    check('workflow: LATE_AFTER is longer than START_GRACE (a dispatched run\'s time to report: the handoff never reads late)',
+          late > grace, f'{late} vs {grace}')
     check('workflow: the gate skips only while the next tick is not the last of a run',
           0 < skip_min == run_min - period, f'{skip_min} vs {run_min} − {period}')
     check('workflow: the gate has no concurrency; the run job holds the group',
