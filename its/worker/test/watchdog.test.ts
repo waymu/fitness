@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import example from '../../contract-example.json';
 import { START_GRACE_SEC, type ItsPushPayload, type ItsSettings, type ItsSettingsInput, type ItsStatus } from '../../../app/src/lib/its/contract.ts';
 import type { ItsBot } from '../src/bot.ts';
-import { DISPATCH_URL, GHOST_MS, UNFINISHED, cancelUrl, jobsUrl, runsUrl } from '../src/dispatch.ts';
+import { DISPATCH_URL, UNFINISHED, cancelUrl, runsUrl } from '../src/dispatch.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { silentJobs } from '../src/push.ts';
 import {
-  WATCH_ALERT_MS, WATCH_COOLDOWN_MS, WATCH_DAY_CAP, WATCH_EVERY_MAX_MS, WATCH_EVERY_MS, WATCH_FAST_MS, WATCH_HUNG_MS, WATCH_LOOP_MS, WATCH_POLL_MS, WATCH_PUSH_MIN_MS, RESTART_DAY_CAP,
+  ARRIVE_MS, WATCH_ALERT_MS, WATCH_COOLDOWN_MS, WATCH_DAY_CAP, WATCH_EVERY_MAX_MS, WATCH_EVERY_MS, WATCH_FAST_MS, WATCH_HUNG_MS, WATCH_LOOP_MS, WATCH_POLL_MS, WATCH_PUSH_MIN_MS, RESTART_DAY_CAP,
   WATCH_QUIET_MS, watchAlert, watchAt, watchOf,
   type ItsRecord, type RunnerRecord, type Watch,
 } from '../src/rules.ts';
@@ -196,6 +196,10 @@ let runs: unknown[];
 let gh: ReturnType<typeof vi.fn>;
 
 const at = (min: number) => vi.setSystemTime(NOW + min * MIN);
+/** A run's `created_at` as GitHub writes it. */
+const iso = (t: number) => new Date(t).toISOString();
+const cancels = () => gh.mock.calls.filter(([u]) => String(u).includes('/cancel') || String(u).includes('/force-cancel')).map(([u]) => u);
+const answerCancel = () => gh.mockImplementation(async (url: string) => (url.includes('/runs?') ? runsAnswer(url) : new Response(null, { status: String(url).includes('cancel') ? 202 : 204 })));
 /** GitHub's list for `?status=` (the newest first, `per_page` a page). */
 const runsAnswer = (url: string) => {
   const q = new URL(url).searchParams;
@@ -284,8 +288,8 @@ describe('bot.ts watch: dispatching a missing runner', () => {
     expect(allLogs()).toContain('its watchdog closed why=alive after=1800s dispatches=3 alerted=1');
   });
 
-  it('a run of the workflow unfinished on GitHub (queued, waiting, in progress): nothing dispatched', async () => {
-    runs = [{ id: 42, status: 'queued' }, { id: 41, status: 'completed' }];
+  it('a run of the workflow unfinished on GitHub (queued, waiting, in progress), younger than ARRIVE_MS: nothing dispatched', async () => {
+    runs = [{ id: 42, status: 'queued', created_at: iso(NOW) }, { id: 41, status: 'completed' }];
     at(7);
     expect(await tick()).toBe('github_run');
     expect([listed(), dispatches(), bot.rec.watch?.n]).toEqual([2, 0, 0]);   // in_progress, then queued
@@ -295,25 +299,50 @@ describe('bot.ts watch: dispatching a missing runner', () => {
     expect(await tick()).toBe('dispatch_204');
   });
 
-  it('GitHub’s ghost (queued GHOST_MS with no job, never cancellable) is no run: dispatched; younger, or with a job, it is one', async () => {
-    const jobs = (n: number) => gh.mockImplementation(async (url: string) =>
-      url.includes('/runs?') ? runsAnswer(url) : url === jobsUrl(42) ? Response.json({ total_count: n, jobs: [] }) : new Response(null, { status: 204 }));
-    const asked = () => gh.mock.calls.filter(([u]) => u === jobsUrl(42)).length;
-    jobs(0);
-    runs = [{ id: 42, status: 'queued', created_at: new Date(NOW + 7 * MIN - GHOST_MS + 1).toISOString() }];
+  it('GitHub’s word lasts ARRIVE_MS: a run listed unfinished past it (its ghost, 12-29: queued forever with no job) stops no dispatch', async () => {
+    for (const status of ['queued', 'pending', 'waiting', 'requested']) {
+      vi.setSystemTime(NOW);
+      await fresh();
+      runs = [{ id: 42, status, created_at: iso(NOW + 7 * MIN - ARRIVE_MS + 1000) }];
+      at(7);
+      expect(await tick()).toBe('github_run');
+      expect(allLogs()).toContain(`its watchdog skip=github_run id=42 status=${status} age=${(ARRIVE_MS - 1000) / 1000}s`);
+      at(8);
+      expect(await tick()).toBe('dispatch_204');
+      expect(allLogs()).toContain('its watchdog dispatch=204 n=1 failed=0 today=1 incident=60s runs=stale:1');
+      expect(cancels()).toEqual([]);   // not in progress: it holds no concurrency group (a ghost can't be cancelled anyway)
+    }
+  });
+
+  it('a re-run counts from its own start; a run whose times GitHub doesn’t give is never young', async () => {
+    runs = [{ id: 42, status: 'queued', created_at: iso(NOW - 3 * ARRIVE_MS), run_started_at: iso(NOW) }];
     at(7);
-    expect(await tick()).toBe('github_run');   // queued under GHOST_MS: not asked, a run on its way
-    expect(asked()).toBe(0);
-    runs = [{ id: 42, status: 'queued', created_at: new Date(NOW - GHOST_MS).toISOString() }];
-    jobs(1);
+    expect(await tick()).toBe('github_run');
+    runs = [{ id: 42, status: 'queued', created_at: 'soon' }];
     at(8);
-    expect(await tick()).toBe('github_run');   // old, but its job is listed: queued for a machine
-    jobs(0);
-    at(9);
     expect(await tick()).toBe('dispatch_204');
-    expect([asked(), dispatches()]).toEqual([2, 1]);
-    expect(allLogs()).toContain('its watchdog ghost runs=42');
-    expect(allLogs()).toContain('its watchdog dispatch=204 n=1 failed=0 today=1 incident=120s runs=none');
+  });
+
+  it('stuck: a run in progress past ARRIVE_MS that never brought a runner is cancelled (it may hold the group), then dispatched behind', async () => {
+    answerCancel();
+    runs = [{ id: 55, status: 'in_progress', created_at: iso(NOW - ARRIVE_MS) }];
+    at(7);
+    expect(await tick()).toBe('cancel_202');
+    expect(cancels()).toEqual([cancelUrl(55)]);
+    expect(allLogs()).toMatch(/its watchdog cancel run=55 status=202 holder=19283746 silent=420s n=1 failed=0 today=1 why=stuck/);
+    at(8);
+    expect(await tick()).toBe('dispatch_204');   // still cancelling or not: the lease keeps it to one runner
+    expect([cancels().length, dispatches()]).toEqual([1, 1]);
+    expect(allLogs()).toContain('after_cancel=1');
+  });
+
+  it('a run past ARRIVE_MS that brought a runner (its lease, report or event): never cancelled as stuck, nor waited for', async () => {
+    answerCancel();
+    bot.rec.acks = [...bot.rec.acks, ['55-1', 3]];
+    runs = [{ id: 55, status: 'in_progress', created_at: iso(NOW - ARRIVE_MS) }];
+    at(7);
+    expect(await tick()).toBe('dispatch_204');
+    expect(cancels()).toEqual([]);
   });
 
   it('GitHub’s list unreadable (refused, not JSON, no answer): dispatched anyway (the concurrency group queues it)', async () => {
@@ -454,8 +483,6 @@ describe('bot.ts watch: dispatching a missing runner', () => {
 
 describe('the alarm: the push outbox and the fast watchdog, one alarm', () => {
   const ALARM_RUN = '777-1';
-  const cancels = () => gh.mock.calls.filter(([u]) => String(u).includes('/cancel') || String(u).includes('/force-cancel')).map(([u]) => u);
-  const answerCancel = () => gh.mockImplementation(async (url: string) => (url.includes('/runs?') ? runsAnswer(url) : new Response(null, { status: String(url).includes('cancel') ? 202 : 204 })));
 
   it('a report or claim wants the look WATCH_FAST_MS after it, one set sooner stays (firing early it looks and sets the next); the outbox’s earlier send wins; firing does both duties', async () => {
     // (開始's poll, sooner than the claim's look: kept, never moved on by every 30 s report: a row written each)
@@ -531,25 +558,31 @@ describe('the alarm: the push outbox and the fast watchdog, one alarm', () => {
     expect([gh.mock.calls.length, bot.rec.watch]).toEqual([0, null]);
     vi.setSystemTime(NOW);
     await fresh();
-    runs = [{ id: 19283746, status: 'in_progress' }];
+    bot.rec.lease = null;
+    await bot.claim({ runId: ALARM_RUN, host: 'actions' });
+    await bot.report(report({ runId: ALARM_RUN }));
+    gh.mockClear();
+    runs = [{ id: 777, status: 'in_progress', created_at: iso(NOW - 4 * HOUR_) }];   // the holder's job, hours old
     vi.setSystemTime(NOW + WATCH_FAST_MS);
     await bot.alarm();
     expect([dispatches(), cancels()]).toEqual([0, []]);
-    expect(allLogs()).toContain('its watchdog skip=github_run id=19283746 status=in_progress');
+    expect(allLogs()).toContain('its watchdog skip=github_run id=777 status=in_progress age=14490s');
   });
 
   it('a silence the restart fixes within minutes: no push, not counted (three in 2 h: no loop push)', async () => {
-    runs = [{ id: 1, status: 'in_progress' }];
+    bot.rec.lease = null;
+    await bot.claim({ runId: ALARM_RUN, host: 'actions' });
+    runs = [{ id: 777, status: 'in_progress', created_at: iso(NOW - HOUR_) }];   // the holder's job, restarting
     for (const base of [0, 20, 40]) {
       at(base);
-      await bot.report(report());
+      await bot.report(report({ runId: ALARM_RUN }));
       at(base + 1.5);
       await bot.alarm();
       at(base + 3);
       await bot.alarm();
       expect(bot.rec.watch?.since).toBe(NOW + (base + 1.5) * MIN);
-      await bot.claim({ runId: RUN, host: 'actions' });
-      await bot.report(report());
+      await bot.claim({ runId: ALARM_RUN, host: 'actions' });
+      await bot.report(report({ runId: ALARM_RUN }));
       await bot.alarm();
     }
     expect(bot.rec.watch).toMatchObject({ since: null, starts: [], alerted: false, loopAlerted: false });
@@ -563,7 +596,7 @@ describe('the alarm: the push outbox and the fast watchdog, one alarm', () => {
     await bot.report(report({ runId: ALARM_RUN }));
     gh.mockClear();
     answerCancel();
-    runs = [{ id: 900, status: 'in_progress' }, { id: 777, status: 'in_progress' }];   // another run’s gate, the hung one
+    runs = [{ id: 900, status: 'in_progress', created_at: iso(NOW + MIN) }, { id: 777, status: 'in_progress' }];   // another run’s gate, the hung one
     for (const m of [1.5, 5.5, 10, 17.5]) {   // a Worker outage the runner rides out (main.py WORKER_LOST_SEC)
       at(m);
       expect(await bot.alarm()).toBeUndefined();

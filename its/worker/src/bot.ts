@@ -11,7 +11,7 @@ import {
   type SessionInput, type SessionReply,
 } from '../../../app/src/lib/its/contract.ts';
 import { localDateAt } from '../../../app/src/lib/contract/tokyo.ts';
-import { cancelRun, dispatchDue, dispatchRun, flakeSlot, tickDue, unfinishedRun, webkitSlot, type Posted } from './dispatch.ts';
+import { cancelRun, dispatchDue, dispatchRun, flakeSlot, tickDue, unfinishedRuns, webkitSlot, type Posted } from './dispatch.ts';
 import { errName, GH_NARROW, ghConfigOf, hasGitHub, type Env } from './env.ts';
 import { dropToken, ghAuth, type GhAuth, type TokenStore } from './ghApp.ts';
 import {
@@ -20,7 +20,7 @@ import {
 } from './push.ts';
 import {
   addBookings, addEvents, addMinutes, addRestarts, restartsToday, RESTART_DAY_CAP, addOwnEvent, addSeen, claimLease, freshScans, healthOf, leaseTaken, liveSettings, runnerConfig, runnerOf, statusOf,
-  counted, dayCount, heardAt, watchAlert, watchAt, watchOf, WATCH_FAST_MS, WATCH_QUIET_MS, type ItsRecord,
+  counted, dayCount, heardAt, listedPlan, watchAlert, watchAt, watchOf, WATCH_FAST_MS, WATCH_QUIET_MS, type ItsRecord,
   bookerActive, noteDispatch, sessionReply, type ItsHealthOut,
 } from './rules.ts';
 import { pushRequest } from './webpush.ts';
@@ -264,9 +264,10 @@ export class ItsBot extends DurableObject<Env> {
 
   /** While a runner should run and none is alive or on its way (rules.ts watchOf), dispatch one with
    *  GitHub (the App's token: gh), backing off (across incidents WATCH_COOLDOWN_MS apart) and at most WATCH_DAY_CAP a Tokyo day,
-   *  unless GitHub shows a run of the workflow unfinished (a dispatch would only queue behind it); a hung holder's run
-   *  that GitHub shows in progress is cancelled (force-cancelled the second time), and the next tick dispatches once
-   *  GitHub shows it finished; decided again after GitHub's answer (a report, 開始 or 停止 may land meanwhile); recorded
+   *  unless GitHub shows the holder's run in progress or a run younger than ARRIVE_MS (on its way: rules.ts listedPlan;
+   *  GitHub's word lasts no longer); a hung holder's run, or one past ARRIVE_MS that never brought a runner, that GitHub
+   *  shows in progress is cancelled (force-cancelled the second time), and the next tick dispatches (the lease keeps it
+   *  to one runner); decided again after GitHub's answer (a report, 開始 or 停止 may land meanwhile); recorded
    *  as `dispatch`, as 開始's is. The push once per incident, and once per run of recurring ones (watchAlert); a
    *  report, the lease or a stop closes the incident and drops its queued push. Writes only on a change. Answers the
    *  tick's outcome code (the log's, the tests'). */
@@ -276,9 +277,9 @@ export class ItsBot extends DurableObject<Env> {
     let plan = watchOf(this.rec, this.mode, now, quietMs);
     const auth = (plan.dispatch || plan.cancel !== null) && hasGitHub(this.env) ? await this.gh() : null;
     const token = auth?.token;
-    let run: Awaited<ReturnType<typeof unfinishedRun>> | undefined;
+    let runs: Awaited<ReturnType<typeof unfinishedRuns>> | undefined;
     if ((plan.dispatch || plan.cancel !== null) && token) {
-      run = await unfinishedRun(token);
+      runs = await unfinishedRuns(token, now);
       const was = plan;
       now = Date.now();
       plan = watchOf(this.rec, this.mode, now, quietMs);
@@ -309,16 +310,18 @@ export class ItsBot extends DurableObject<Env> {
       console.warn(`its watchdog missing last_report=${r ? `${Math.round((now - r.lastSeen) / 1000)}s` : '-'} run=${r?.runId ?? '-'} lease=${this.rec.lease ? 'expired' : 'free'} n=${w.n} incidents_2h=${w.starts.length}${fast ? ' fast=1' : ''}`);
     }
     let out = plan.capped ? 'capped' : 'waiting';
-    const target = plan.cancel;
-    const listed = run && run !== 'unknown' ? run : null;
-    if ((plan.dispatch || target !== null) && !token) {
+    // (the dispatch right after a cancel is no new recovery: it cancels nothing more)
+    const listed = runs && runs !== 'unknown' ? listedPlan(this.rec, runs, plan.cancel, plan.dispatch && !plan.afterCancel, now) : null;
+    const target = listed?.cancel ?? null;
+    if ((plan.dispatch || plan.cancel !== null) && !token) {
       out = 'no_token';
       if (!w.noToken) {
         w = { ...w, noToken: true };
         console.warn('its watchdog no_token: nothing dispatched (README "GitHub App")');
       }
-    } else if (target !== null && listed?.status === 'in_progress' && listed.ids.includes(target)) {
-      // hung: the lease's holder, silent past WATCH_HUNG_MS, its run still in progress on GitHub (never one that reported)
+    } else if (target !== null) {
+      // hung: the lease's holder, silent past WATCH_HUNG_MS, its run still in progress on GitHub; stuck: a run in progress
+      // past ARRIVE_MS that never brought a runner
       const force = w.cancelId === target;
       const dayN = dayCount(w, now) + 1;
       w = counted({ ...w, lastAt: now, day: localDateAt(now), dayN, n: w.n + 1, cancelId: target, cancelAt: now });
@@ -327,10 +330,11 @@ export class ItsBot extends DurableObject<Env> {
       await this.refused(auth, [status]);
       w = { ...w, failed: status === 202 || status === 409 ? 0 : w.failed + 1 };   // 409: it finished meanwhile
       out = `cancel_${status}`;
-      console.warn(`its watchdog cancel run=${target} status=${status}${force ? ' force=1' : ''} holder=${this.rec.lease?.holder ?? '-'} silent=${Math.round(quietFor / 1000)}s n=${w.n} failed=${w.failed} today=${dayN}`);
-    } else if (plan.dispatch && listed) {
+      console.warn(`its watchdog cancel run=${target} status=${status}${force ? ' force=1' : ''} holder=${this.rec.lease?.holder ?? '-'} silent=${Math.round(quietFor / 1000)}s n=${w.n} failed=${w.failed} today=${dayN} why=${listed!.why}`);
+    } else if (plan.dispatch && listed?.wait) {
       out = 'github_run';
-      console.log(`its watchdog skip=github_run id=${listed.id} status=${listed.status}`);
+      const age = now - listed.wait.at;
+      console.log(`its watchdog skip=github_run id=${listed.wait.id} status=${listed.wait.status}${Number.isFinite(age) ? ` age=${Math.round(age / 1000)}s` : ''}`);
     } else if (plan.dispatch && token) {
       // the dispatch after a cancel is that recovery's second half: no new count, no new wait
       const dayN = plan.afterCancel ? dayCount(w, now) : dayCount(w, now) + 1;
@@ -344,7 +348,7 @@ export class ItsBot extends DurableObject<Env> {
       this.count('disp');
       if (!patch.dispatch.ok) this.count('dispFail');
       out = `dispatch_${patch.dispatch.status}`;
-      console.log(`its watchdog dispatch=${patch.dispatch.status} n=${w.n} failed=${w.failed} today=${dayN} incident=${Math.round((now - w.since!) / 1000)}s runs=${run ?? 'none'}${plan.afterCancel ? ' after_cancel=1' : ''}`);
+      console.log(`its watchdog dispatch=${patch.dispatch.status} n=${w.n} failed=${w.failed} today=${dayN} incident=${Math.round((now - w.since!) / 1000)}s runs=${runs === 'unknown' ? 'unknown' : listed?.stale ? `stale:${listed.stale}` : 'none'}${plan.afterCancel ? ' after_cancel=1' : ''}`);
     }
     const alert = watchAlert(w, now, plan.capped, quietFor, plan.crashLoop);
     if (alert) {

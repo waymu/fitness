@@ -242,7 +242,7 @@ jobs:
     steps:
       # Not when another run of this workflow is unfinished (a tick's, the watchdog's, 開始's: it is the successor, or
       # its gate is deciding); asked per status, never a page of finished runs. GitHub's ghost is no run: queued 10+ min
-      # with no job, never starting nor cancellable (its/worker dispatch.ts GHOST_MS). Any failure to ask: dispatch (the
+      # with no job, never starting nor cancellable (its/README.md Watchdog). Any failure to ask: dispatch (the
       # group still queues it).
       - name: Dispatch the next run
         env:

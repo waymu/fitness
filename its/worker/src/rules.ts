@@ -379,6 +379,38 @@ function holdOpen(rec: ItsRecord, holder: string, now: number): boolean {
   return rec.bookings.some((b) => b.runId === holder && (b.kind === 'hold' || b.kind === 'confirming') && now - b.at < HOLD_MS && !ended(b));
 }
 
+/** GitHub's word that a run is on its way lasts this long from the run's creation (or re-run); no longer, whatever
+ *  GitHub still says. Longer than a real wait for a machine (12-16: 21 min, the account's 20 jobs busy). Older, a run
+ *  that never brought a runner is no promise: GitHub's ghost (12-29: "queued" with no job, never started, and no cancel,
+ *  force-cancel or delete took), a job never given a machine, a run stuck pending. The lease keeps it to one runner,
+ *  so a dispatch past it costs a queued run at most. */
+export const ARRIVE_MS = 25 * 60_000;
+
+/** A run GitHub lists unfinished (dispatch.ts unfinishedRuns): its id, status, and when it was created or last re-run
+ *  (NaN: unreadable, so never young). */
+export interface ListedRun { id: number; status: string; at: number }
+
+/** What GitHub's unfinished runs change in a recovery watchOf planned (bot.ts watchOnce): `cancel` the hung holder's
+ *  run (watchOf's `cancel`, when GitHub lists it in progress); else, with a recovery due (`due`: not the dispatch right
+ *  after a cancel), the newest run in progress past ARRIVE_MS that never brought a runner (no lease, report or event of
+ *  its own: a job without a machine may hold the concurrency group a new run would wait behind). Else `wait` for the
+ *  holder's run in progress (an in-job restart, a Worker outage ridden out: WATCH_HUNG_MS bounds it) or a run younger
+ *  than ARRIVE_MS (on its way); else neither: dispatch. `stale`: the runs that changed nothing (the log's). */
+export function listedPlan(rec: Pick<ItsRecord, 'lease' | 'runner' | 'acks'>, runs: ListedRun[], hung: number | null, due: boolean, now: number): {
+  cancel: number | null; why: 'hung' | 'stuck' | null; wait: ListedRun | null; stale: number;
+} {
+  const young = (r: ListedRun) => now - r.at < ARRIVE_MS;
+  const working = runs.filter((r) => r.status === 'in_progress');
+  const brought = new Set([rec.lease?.holder, rec.runner?.runId, ...rec.acks.map(([id]) => id)].map(githubRunOf));
+  const holder = githubRunOf(rec.lease?.holder);
+  const wait = working.find((r) => r.id === holder) ?? runs.find(young) ?? null;
+  const stale = runs.filter((r) => r !== wait && !young(r)).length;
+  if (hung !== null && working.some((r) => r.id === hung)) return { cancel: hung, why: 'hung', wait: null, stale };
+  const stuck = due ? working.find((r) => !young(r) && !brought.has(r.id)) : undefined;
+  if (stuck) return { cancel: stuck.id, why: 'stuck', wait: null, stale };
+  return { cancel: null, why: null, wait, stale };
+}
+
 /** An incident in `starts` (the loop's count), once. */
 export const counted = (w: Watch): Watch => (w.counted !== false || w.since === null ? w : { ...w, counted: true, starts: [...w.starts, w.since] });
 

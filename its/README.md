@@ -82,13 +82,17 @@ GitHub drops most scheduled ticks, so three layers keep a runner alive:
   its-runner.yml --ref main` with GITHUB_TOKEN, unless another run is queued or in progress. A cancel hands off nothing.
 - **Alarm + cron**: the DO alarm looks 90 s after the last report (one set sooner is kept: firing early it looks and
   sets the next; it also drains the push outbox); the `*/5 * * * *` cron
-  is the backstop. Nothing heard and no run on its way: an incident, a dispatch (not while GitHub lists one
-  unfinished); backoff 10/20/40/60 min, `WATCH_DAY_CAP` (12) a day. A hung run (lease expired, 18 min silent) is
-  cancelled, then replaced. A settings save that wakes an idle bot (a date added, not stopped) runs that tick at once:
-  its answer says `starting`, not `late` from the idle days' last report.
-- **GitHub's ghost**: a run still `queued` 10 min after its creation with no job never starts and can't be cancelled,
-  force-cancelled or deleted (52452283801, 12-29 04:54, a handoff's dispatch). The watchdog (`dispatch.ts` GHOST_MS,
-  log `its watchdog ghost runs=`) and the handoff job don't count it, so it no longer blocks a dispatch.
+  is the backstop. Nothing heard and no run on its way: an incident, a dispatch; backoff 10/20/40/60 min,
+  `WATCH_DAY_CAP` (12) a day. A hung run (lease expired, 18 min silent) is cancelled, then replaced. A settings save
+  that wakes an idle bot (a date added, not stopped) runs that tick at once: its answer says `starting`, not `late`
+  from the idle days' last report.
+- **GitHub's word expires** (`rules.ts` listedPlan, `ARRIVE_MS` 25 min): liveness is the runner's reports, never
+  GitHub's run list. A run GitHub lists unfinished holds a dispatch back only while it's younger than 25 min (from its
+  creation or re-run), or while it is the lease holder's run in progress (an in-job restart; the hung rule bounds it).
+  Older, a run that never brought a runner is no promise: GitHub's ghost (12-29: "queued" with no job; cancel,
+  force-cancel and delete all refused) is ignored, and one in progress (a job never given a machine, which may hold
+  the concurrency group) is cancelled first (`why=stuck`). Extra dispatches are safe: the lease admits one runner.
+  `test/githubFaults.test.ts` simulates each GitHub failure against these promises.
 - **The push**: one `runner_silent` per phone at 15 min, 2 failed recoveries, the cap, or a 3rd incident in 2 h.
 - Logs: `npx wrangler tail --search "its watchdog"`. Daily counts go to the relay's 03:00 `cron.backup`.
 
