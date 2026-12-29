@@ -1,12 +1,11 @@
 <script lang="ts">
-  // The friends' viewer, a `calendar` share (docs/calendar.md "The viewer"): the title bar (the calendar's title,
-  // 日本 | EN: the page's one level) over the board (components/calboard/Board.svelte), on the link's CalIO (linkIO.ts:
+  // The friends' viewer, a `calendar` share (docs/calendar.md "The viewer"), always in Japanese (no 日本 | EN: App sets
+  // it): the title bar (the calendar's title: the page's one level) over the board (components/calboard/Board.svelte), on the link's CalIO (linkIO.ts:
   // a reply saying the link went hands back to the page, `ongone`), the name and unsent marks kept under a hash of the
   // token (VIEWER.calMarks: FNV-1a, the token itself never stored). The snackbar's banner hosted here (no sheet round
   // the page). The fish theme (`opts.theme`; lib/calendar/fish.ts, its own chunk: App's `fish` when the link was
   // fish-themed as read, else loaded once it turns so): the 空き予定 page's scenery (FishSea), the title on its wooden
-  // sign between the shown month's two fish, the board on a card over the sand with a fish a day, 日本 | EN under it;
-  // the browser's bar and the page round it in the month's colours (avail.ts seaOf).
+  // sign between the shown month's two fish, the board on a card over the sand with a fish a day; the browser's bar and the page round it in the month's colours (avail.ts seaOf).
   import { onDestroy, untrack } from 'svelte';
   import type { CalData } from '#lib/contract/calendar.ts';
   import { seaOf, seaVars } from '#lib/calendar/avail.ts';
@@ -21,7 +20,6 @@
   import NavBar from '#lib/components/ui/NavBar.svelte';
   import Phrases from '#lib/components/ui/Phrases.svelte';
   import ToastHost from '#lib/components/ui/ToastHost.svelte';
-  import LangSwitch from '../LangSwitch.svelte';
   import type { ShareRead } from '../shareRead.ts';
   import FishSea from './FishSea.svelte';
   import { linkIO } from './linkIO.ts';
@@ -61,7 +59,6 @@
   });
 </script>
 
-{#snippet lang()}<LangSwitch />{/snippet}
 {#if theme && seeds}
   <div class="page fish" style={seaVars(month)} data-pub-calendar={sync.data.id} data-cal-fish={month}>
     <FishSea />
@@ -71,12 +68,12 @@
       <img class="banner-fish right" src={theme.fishSrc(seeds[1], false)} alt="" />
     </header>
     <div class="card"><Board {sync} fish={theme} bind:stepped /></div>
-    <div class="foot">{@render lang()}</div>
+    <div class="foot"></div>
     <ToastHost active={!ui.sheets.length} />
   </div>
 {:else}
   <div class="page" data-pub-calendar={sync.data.id} bind:this={page}>
-    <NavBar pad title={sync.data.title} trailing={lang} />
+    <NavBar pad title={sync.data.title} />
     <div class="body">
       <FullTitle title={sync.data.title} root={page} />
       <Board {sync} bind:stepped />
@@ -119,5 +116,5 @@
     border: 2px solid var(--card-edge); border-radius: 20px; background: var(--bg); box-shadow: 0 6px 18px rgba(31, 58, 107, 0.18);
   }
   @media (min-width: 780px) { .card { margin: 0 auto; } }
-  .foot { display: flex; justify-content: center; padding: 14px 0 calc(var(--safe-bottom) + 28px); }
+  .foot { height: calc(var(--safe-bottom) + 28px); }
 </style>

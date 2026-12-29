@@ -5,7 +5,7 @@
 // results (three names or fewer: a line each, mark and short name; more: ◎ or the ○ count, never a name or a ✕ count; the
 // 候補日 ringed, a dot toward another month's; the marks read out by their words); who has answered (the picker); the day detail;
 // この月をまとめて's chips and 取り消す; offline → online, busy (once more, then もう一度), stale, bad, gone; the keepalive on hide
-// and a reload sending what it kept; English; the poll stopping when idle; the layout at 320/375/393 (the whole month
+// and a reload sending what it kept; an English browser still Japanese; the poll stopping when idle; the layout at 320/375/393 (the whole month
 // above the fold at 375×667, targets ≥ 44, text ≥ 13, the picker and the day detail too). The relay is mocked (a calendar of its own the writes apply to; any other
 // host fails the test), the clock fixed on Tue 2027-01-05.
 import { expect, test as base, type Page } from '@playwright/test';
@@ -77,7 +77,8 @@ test('first visit: 名前を選んで入力 over the results; a pick opens the i
   // (a title the bar shows whole: not again under it)
   await expect(page.locator('[data-cal-full-title]')).toHaveCount(0);
   await expect(page.locator('[data-cal-fish], [data-day] .fish')).toHaveCount(0);
-  await expect(page.locator('.navbar [data-share-lang]')).toHaveCount(2);
+  // (always Japanese: no 日本 | EN)
+  await expect(page.locator('[data-share-lang]')).toHaveCount(0);
   await pickName(page, 1);
   await expect(board(page)).toHaveAttribute('data-mode', 'input');
   await expect(page.locator('[data-cal-me] b')).toHaveText('たろう');
@@ -303,7 +304,7 @@ test('who has answered, in the picker; the day detail: everyone as chips under �
   await expect.poll(() => relay.marks.at(-1)?.c).toEqual([['2027-01-10', 'a']]);
 });
 
-test('魚のテーマ: the sea, the title on the sign between the month’s two fish, a fish a day, the colours the month’s; the board as ever; 日本 | EN under it', async ({ page, relay }) => {
+test('魚のテーマ: the sea, the title on the sign between the month’s two fish, a fish a day, the colours the month’s; the board as ever; no 日本 | EN', async ({ page, relay }) => {
   relay.cal = { ...calendar(3, { [id(1)]: { '2027-01': 'ooooooo' } }), opts: { type: 'poll', theme: 'fish', to: '' } };
   await open(page);
   const fish = page.locator('[data-cal-fish]');
@@ -326,8 +327,8 @@ test('魚のテーマ: the sea, the title on the sign between the month’s two 
   await page.locator('[data-month-next]').tap();
   await expect(fish).toHaveAttribute('data-cal-fish', '2027-02');
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f27aa8');
-  await page.locator('[data-share-lang="en"]').tap();
-  await expect(page.locator('[data-month] h3')).toHaveText('February 2027');
+  await expect(page.locator('[data-month] h3')).toHaveText('2027年2月');
+  await expect(page.locator('[data-share-lang]')).toHaveCount(0);
 });
 
 test('a title the bar cuts short: shown whole once under it', async ({ page, relay }) => {
@@ -446,21 +447,24 @@ test('stale: read again once and sent again; bad: 送れませんでした · �
   await expect(page.locator('[data-pub-gone="off"]')).toBeVisible();
 });
 
-test('English: the switch, the hint, the days and the month', async ({ page, relay }) => {
-  void relay;
-  await open(page);
-  await page.locator('[data-share-lang="en"]').tap();
-  await expect(page.locator('[data-cal-pick]')).toHaveText('Pick your name to answer');
-  await expect(page.locator('[data-month] h3')).toHaveText('January 2027');
-  await expect(page.locator('.wk span')).toHaveText(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']);
-  await expect(page.locator('[data-cal-holidays]')).toHaveText("Holidays: 1/1 New Year's Day · 1/11 Coming of Age Day");
-  await pickName(page, 0);
-  await expect(page.locator('[data-cal-hint]')).toContainText('Tap');
-  await expect(page.locator('[data-cal-done]')).toHaveText('Done');
-  await day(page, '2027-01-06').tap();
-  await page.locator('[data-cal-done]').tap();
-  await expect(page.locator('[data-toast-live]')).toContainText('1 days marked');
-  await expect(page.locator('[data-cal-edit]')).toHaveText('Edit days');
+test.describe('an English browser', () => {
+  test.use({ locale: 'en-US' });
+  test('the page is Japanese all the same, no 日本 | EN: the hint, the days, the month, the snackbar', async ({ page, relay }) => {
+    void relay;
+    await open(page);
+    await expect(page.locator('[data-share-lang]')).toHaveCount(0);
+    await expect(page.locator('[data-cal-pick]')).toHaveText('名前を選んで入力');
+    await expect(page.locator('[data-month] h3')).toHaveText('2027年1月');
+    await expect(page.locator('.wk span')).toHaveText(['月', '火', '水', '木', '金', '土', '日']);
+    await expect(page.locator('[data-cal-holidays]')).toHaveText('祝日：1/1 元日 · 1/11 成人の日');
+    await expect(page).toHaveTitle('新年会 · 日程調整');
+    await pickName(page, 0);
+    await expect(page.locator('[data-cal-hint]')).toContainText('タップで');
+    await day(page, '2027-01-06').tap();
+    await page.locator('[data-cal-done]').tap();
+    await expect(page.locator('[data-toast-live]')).toContainText('1日を入力しました');
+    await expect(page.locator('[data-cal-edit]')).toHaveText('入力を変更');
+  });
 });
 
 test('the poll: every 60 s while touched in the last 3 minutes, then it stops', async ({ page, relay }) => {

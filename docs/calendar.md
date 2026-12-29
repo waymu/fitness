@@ -41,11 +41,12 @@ drops; gone: the link's card. Reads on visible or focus (≥ 15 s apart) and eve
 
 ## The viewer
 
-`pub/calendar/CalendarShare.svelte`: the title bar (日本 | EN) over the board, opening on results, on the link's CalIO
+`pub/calendar/CalendarShare.svelte`: always in Japanese (no 日本 | EN, whatever the browser's language, as every
+calendar link): the title bar over the board, opening on results, on the link's CalIO
 (`linkIO.ts`: reads `POST /share`, writes `POST /share/mark`, a gone reply hands back to the page); the name and unsent
 cells in localStorage `cal:<FNV-1a of the token>` (`storage.ts` `VIEWER`), never the token. Fish-themed: the 空き予定
 page's scenery (`FishSea.svelte`) and sign, the title on it between the shown month's two fish, the board on a card
-over the sand with a fish a day (top-right, clear of the lines and the count), 日本 | EN under it; the theme-color and
+over the sand with a fish a day (top-right, clear of the lines and the count); the theme-color and
 the page's colours follow the month (`avail.ts` `seaOf`).
 
 ## 空き予定

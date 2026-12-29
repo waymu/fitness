@@ -63,7 +63,7 @@ app's. A module reaching `static/` beyond `travel` and `hiking` fails the build.
 - **States:** a card each for expired (with its date), unusable (no token, off and unknown alike), busy, offline
   (もう一度).
 - **JA/EN:** a small 日本 | EN where the app has ✕ (the trips list, トレイル's list and 地図); the browser's language
-  first, kept for the session.
+  first, kept for the session. A calendar link is always Japanese, with none ([カレンダー](calendar.md#the-viewer)).
 - **Levels** (a trip, a trail) are history entries (`history.state {lvl}`; the `#token` never rewritten): back is ‹ to
   the list, forward reopens it, a reload starts on the list, another link (hashchange) starts over.
 - CSP `<meta>`, `no-referrer`, `noindex`. Tests: `src/pub/*.test.ts`, `npm run e2e:pub`.

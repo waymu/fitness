@@ -5,10 +5,10 @@
   // list, each trip's guide from the bundle with the snapshot's 持ち物 and notes); `trails`, トレイル's own screens on the
   // share's read-only source (components/hiking/Trails.svelte, shareSource.ts: リスト · 地図, a trail's view); `calendar`,
   // the 日程調整 board friends mark on (calendar/CalendarShare: docs/calendar.md "The viewer"), or a 空き予定 one's, only
-  // seen (calendar/AvailShare: umeway/ume's page, always in Japanese: docs/calendar.md "The friends' page"); either's fish
-  // theme kit loaded with it. Its
+  // seen (calendar/AvailShare: umeway/ume's page: docs/calendar.md "The friends' page"); either's fish theme kit loaded
+  // with it; a calendar's page always in Japanese, with no 日本 | EN. Its
   // states, one paper card each: expired (with the date), unusable (no token, a turned-off link and an unknown one
-  // alike: no oracle), busy, offline (もう一度). 日本 | EN (LangSwitch) in every screen's title bar, its trailing control
+  // alike: no oracle), busy, offline (もう一度). 日本 | EN (LangSwitch) in every other screen's title bar, its trailing control
   // (where the app has ✕): the trips list (TripsShare), トレイル's list and 地図 (Trails `trailing`: not a trail's page), a message's.
   // A level (a trip, a trail) is a history entry of its own (`{lvl}` on this URL: the #token never rewritten), so the
   // system's back (Safari's, a swipe) is ‹: back to the list, still on the viewer; a new link (hashchange) starts over.
@@ -85,8 +85,8 @@
     }
     if (n !== reads) return;
     busy = false;
-    // (a 空き予定 page is always Japanese: no 日本 | EN on it)
-    if (next.k === 'avail') setLocale('ja');
+    // (a calendar's page, either type, is always Japanese: no 日本 | EN on it)
+    if (next.k === 'avail' || next.k === 'calendar') setLocale('ja');
     view = next;
   }
 
