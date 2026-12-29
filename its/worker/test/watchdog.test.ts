@@ -746,6 +746,19 @@ describe('the handoff: a run that ends at its deadline, its successor the Worker
     expect(allLogs().match(/its handoff /g)).toHaveLength(1);
   });
 
+  it('a run pending in the group, hours old (dispatched before, waiting for this job: 12-29’s), is the successor: none dispatched; the watchdog covers it', async () => {
+    runs = [{ id: 52452283801, status: 'pending', created_at: iso(NOW - 5 * HOUR_) }];
+    await ending(1);
+    at(1.01);
+    await bot.alarm();
+    expect(dispatches()).toBe(0);
+    expect(allLogs()).toContain('its handoff skip=github_run run=777-1 id=52452283801 status=pending');
+    // it never starts: 90 s on, the watchdog's recovery (not young: no wait)
+    vi.setSystemTime(NOW + MIN + WATCH_FAST_MS);
+    await bot.alarm();
+    expect(dispatches()).toBe(1);
+  });
+
   it('another end (a cancel’s signal, worker_lost, an error) hands off nothing: the watchdog decides 90 s on, as a recovery', async () => {
     for (const detail of ['signal', 'worker_lost', 'error']) {
       vi.setSystemTime(NOW);

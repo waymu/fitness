@@ -249,14 +249,15 @@ export class ItsBot extends DurableObject<Env> {
     return this.status();
   }
 
-  /** The handoff (rules.ts handoffDue): the successor dispatched at once, unless GitHub lists a run on its way (a young
-   *  one: a schedule tick's is the successor). Decided once (`handedOff`); recorded as 開始's dispatch is (on its way for
-   *  START_GRACE_SEC, then the watchdog's as ever). No incident: an end at the deadline is expected. Answers the tick's
-   *  outcome code. */
+  /** The handoff (rules.ts handoffDue): the successor dispatched at once, unless GitHub lists one: a young run (a
+   *  schedule tick's), or one `pending` (whatever its age: it waits in the group for this run's job, and starts as that
+   *  ends; if it doesn't, the watchdog dispatches 90 s on). Decided once (`handedOff`); recorded as 開始's dispatch is
+   *  (on its way for START_GRACE_SEC, then the watchdog's as ever). No incident: an end at the deadline is expected.
+   *  Answers the tick's outcome code. */
   private async handOff(runs: ListedRun[] | 'unknown' | undefined, auth: GhAuth | null, now: number): Promise<string> {
     const r = this.rec.runner!;
     const runner = { ...r, end: { ...r.end!, handedOff: true } };
-    const wait = runs && runs !== 'unknown' ? listedPlan(this.rec, runs, null, false, now).wait : null;
+    const wait = runs && runs !== 'unknown' ? listedPlan(this.rec, runs, null, false, now).wait ?? runs.find((x) => x.status === 'pending') ?? null : null;
     let out: string;
     if (!auth) {
       await this.save({ runner });

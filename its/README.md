@@ -79,7 +79,8 @@ GitHub drops most scheduled ticks, so three layers keep a runner alive:
   SIGINT (a cancel) stop main.py at once, `run_end` within 6 s; a dead process's open `confirming` blocks its night.
 - **Handoff** (the Worker: `rules.ts` handoffDue, `bot.ts` handOff): a run that ends at its deadline (`run_end`
   `time_up`, its lease released) while the bot should still run gets its successor from the Worker's alarm at once,
-  unless GitHub lists a young run (a schedule tick's is the successor); decided once, no incident (log `its handoff`).
+  unless GitHub lists a young run (a schedule tick's) or one pending in the group (it starts as this job ends): that
+  is the successor; decided once, no incident (log `its handoff`).
   Any other end (a cancel's `signal`, `worker_lost`, an error) hands off nothing: the watchdog decides 90 s later.
   The workflow dispatches nothing and holds no write permission (its `handoff` job went 12-29).
 - **Alarm + cron**: the DO alarm looks 90 s after the last report (one set sooner is kept: firing early it looks and
