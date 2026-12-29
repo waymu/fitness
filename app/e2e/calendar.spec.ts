@@ -47,7 +47,7 @@ async function openCal(page: Page, how: How, id?: string) {
   }
 }
 
-test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31st flagged), its link card', async ({ browser, browserName }) => {
+test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31st flagged), 魚のテーマ, its link card', async ({ browser, browserName }) => {
   const how = howOf(browserName), rec = newRecord();
   const a = await phone(browser, rec, 'A', how === 'tap');
   await openCal(a, how);
@@ -70,8 +70,12 @@ test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31
   await expect(form.locator('[data-cal-chip="dup"]')).toHaveCount(1);
   await form.locator('[data-cal-paste]').fill(NAMES.join('\n'));
   await expect(form.locator('[data-cal-chip="ok"]')).toHaveCount(25);
+  // (魚のテーマ for a 日程調整 one too: how friends see its link)
+  await form.locator('[data-cal-fish]')[how]();
+  await expect(form.locator('[data-cal-fish]')).toHaveAttribute('aria-checked', 'true');
   await verb(a)[how]();
   await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
+  expect((await call(a, { action: 'cal_list' })).cals[0].opts).toEqual({ type: 'poll', theme: 'fish', to: '' });
   await expect(sheet(a).locator('[data-cal-link="live"]')).toBeVisible();
   await expect(sheet(a).locator('[data-cal-board]')).toBeVisible();
   // (the link one row over the board: 共有… only, the share sheet's own コピー with it)

@@ -59,13 +59,15 @@ describe('the draft rules', () => {
   it('title trimmed, control characters out; months sorted; names trimmed, in their order; an id kept', () => {
     expect(calDraftOf(ok)).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [{ name: 'さくら' }, { id: '0000000a', name: 'Ume' }], opts: POLL });
   });
-  it('options: none or poll, a poll one’s defaults whatever else was sent; avail, its theme and greeting (cleaned, 1..16 or none), no members read', () => {
-    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'fish', to: 'x' } })).toMatchObject({ opts: POLL });
+  it('options: none, a plain poll one’s; poll, its theme (its greeting never read); avail, its theme and greeting (cleaned, 1..16 or none), no members read', () => {
+    expect(calDraftOf({ ...ok })).toMatchObject({ opts: POLL });
+    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'fish', to: 'x' } })).toMatchObject({ opts: { ...POLL, theme: 'fish' } });
+    expect(calDraftOf({ ...ok, opts: { type: 'poll' } })).toMatchObject({ opts: POLL });
     expect(calDraftOf({ ...ok, members: undefined, opts: { type: 'avail', theme: 'fish', to: ' 陽菜\u200b ' } })).toEqual({ title: '春の旅行', months: ['2027-01', '2027-02'], members: [], opts: { type: 'avail', theme: 'fish', to: '陽菜' } });
     expect(calDraftOf({ ...ok, opts: { type: 'avail' } })).toMatchObject({ members: [], opts: { type: 'avail', theme: 'plain', to: '' } });
     expect(calDraftOf({ ...ok, opts: { type: 'avail', to: 'あ'.repeat(16) } })).not.toHaveProperty('problem');
     expect(calDraftOf({ ...ok, opts: { type: 'avail', to: ' \u200b ' } })).toMatchObject({ opts: { to: '' } });
-    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'dark' } })).toMatchObject({ opts: POLL });
+    expect(calDraftOf({ ...ok, opts: { type: 'poll', theme: 'dark' } })).toEqual({ problem: 'opts' });
     for (const to of ['あ'.repeat(17), 3, 'a'.repeat(200)]) expect(calDraftOf({ ...ok, opts: { type: 'avail', to } }), String(to)).toEqual({ problem: 'to' });
     for (const opts of [null, 'avail', { type: 'other' }, { type: 'avail', theme: 'dark' }]) expect(calDraftOf({ ...ok, opts }), JSON.stringify(opts)).toEqual({ problem: 'opts' });
   });
@@ -121,10 +123,11 @@ describe('reading a calendar', () => {
     for (const bad of [{ ...base, id: 'x' }, { ...base, title: ' ' }, { ...base, months: ['x'] }, { ...base, upd: 1 }, null, []]) expect(calDataOf(bad)).toBeNull();
     expect(calDataOf({ ...base, members: 'x', marks: 'x' })).toEqual({ ...base, members: [], marks: {}, opts: POLL });
   });
-  it('options: an avail one’s theme (else plain) and greeting (past 16 or not text: none); anything else a poll one’s', () => {
+  it('options: the theme (else plain), an avail one’s greeting (past 16 or not text: none); anything else a poll one’s', () => {
     expect(calDataOf({ ...base, opts: { type: 'avail', theme: 'fish', to: '陽菜' } })?.opts).toEqual({ type: 'avail', theme: 'fish', to: '陽菜' });
     expect(calDataOf({ ...base, opts: { type: 'avail', theme: 'x', to: 'あ'.repeat(17) } })?.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
-    for (const opts of [undefined, null, 'avail', { type: 'poll', theme: 'fish' }]) expect(calDataOf({ ...base, opts })?.opts).toEqual(POLL);
+    for (const opts of [undefined, null, 'avail', {}, { type: 'poll', theme: 'x', to: '陽菜' }]) expect(calDataOf({ ...base, opts })?.opts).toEqual(POLL);
+    expect(calDataOf({ ...base, opts: { type: 'poll', theme: 'fish', to: '陽菜' } })?.opts).toEqual({ ...POLL, theme: 'fish' });
   });
 });
 

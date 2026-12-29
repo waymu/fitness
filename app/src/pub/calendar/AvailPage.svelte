@@ -6,7 +6,7 @@
   // month on the month's grid lines (土 blue, 日・祝 red, today a yellow ring; a holiday's name in its cell from 560 px),
   // ○ rose and ✕ navy drawn in CSS, then ○ n日・× n日 with 今日 (back to this month), and the month's holidays. The
   // month's colours (avail.ts seaVars; the browser's theme-color too) follow the month shown. `fish` (the fish theme,
-  // lib/calendar/fish.ts, its own chunk): the sea over the sand with sky flowers and rising bubbles, the month's two fish
+  // lib/calendar/fish.ts, its own chunk): the sea over the sand with sky flowers and rising bubbles (FishSea), the month's two fish
   // either side of the sign, each day's fish in its corner, flowers on the days outside the month; without it, the
   // same page on the month's pale colour.
   import type { CalSync } from '#lib/calendar/sync.svelte.ts';
@@ -17,6 +17,7 @@
   import { t } from '#lib/i18n/index.ts';
   import { dayKey, minuteNow } from '#lib/time/clock.ts';
   import Phrases from '#lib/components/ui/Phrases.svelte';
+  import FishSea from './FishSea.svelte';
 
   type FishKit = typeof import('#lib/calendar/fish.ts');
   let { sync, fish = null }: { sync: CalSync; fish?: FishKit | null } = $props();
@@ -63,10 +64,7 @@
 {/snippet}
 
 <div class="page" class:fish={!!fish} style={seaVars(month)} data-cal-board data-cal-type="avail" data-mode="view" data-cal-fish={fish ? month : undefined}>
-  {#if fish}
-    <div class="sea" aria-hidden="true"></div>
-    <div class="bubbles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-  {/if}
+  {#if fish}<FishSea />{/if}
 
   <header class="banner">
     <div class="banner-inner">
@@ -129,13 +127,12 @@
 </div>
 
 <style>
-  /* (umeway/ume's style.css, its rules as they were: ume's :root and body are .page here, its fixed sea .sea; the
+  /* (umeway/ume's style.css, its rules as they were: ume's :root and body are .page here, its fixed sea FishSea; the
      app's own body and heading rules, theme.css, undone: ume's page had the browser's) */
   .page {
     --sand: #f4e3b5; --sand-edge: #e2c98a; --paper: #fbf5e6; --paper-edge: #e3d3ab; --wood: #9a6a3c; --wood-dark: #5a3a1e; --sign-text: #fff4d6; --ink: #1b1b1b;
     --navy: #1f3a6b; --text-soft: #5c5040; --red: #d8344a; --blue: #2a56a8; --free: #e8506a; --today: #f5b400; --sat-bg: #eef4ff; --sun-bg: #fff0f2;
     --shadow: 0 6px 18px rgba(31, 58, 107, 0.18);
-    --flowers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Ccircle cx='60' cy='49' r='10'/%3E%3Ccircle cx='70.5' cy='56.6' r='10'/%3E%3Ccircle cx='66.5' cy='68.9' r='10'/%3E%3Ccircle cx='53.5' cy='68.9' r='10'/%3E%3Ccircle cx='49.5' cy='56.6' r='10'/%3E%3Ccircle cx='170' cy='132.3' r='7'/%3E%3Ccircle cx='177.3' cy='137.6' r='7'/%3E%3Ccircle cx='174.5' cy='146.2' r='7'/%3E%3Ccircle cx='165.5' cy='146.2' r='7'/%3E%3Ccircle cx='162.7' cy='137.6' r='7'/%3E%3Ccircle cx='80' cy='176.8' r='12'/%3E%3Ccircle cx='92.6' cy='185.9' r='12'/%3E%3Ccircle cx='87.8' cy='200.7' r='12'/%3E%3Ccircle cx='72.2' cy='200.7' r='12'/%3E%3Ccircle cx='67.4' cy='185.9' r='12'/%3E%3C/svg%3E") 0 0 / 240px 240px;
     position: relative; isolation: isolate; min-height: 100vh; min-height: 100dvh; overflow-x: hidden;
     color: var(--navy); line-height: 1.4; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--head-bg);
     font-weight: 400; font-feature-settings: normal; -webkit-font-smoothing: auto; word-break: normal; line-break: auto; overflow-wrap: normal;
@@ -145,17 +142,7 @@
   .page *, .page *::before, .page *::after { box-sizing: border-box; }
   button { font: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
-  /* ---- Scenery: fixed sea, sky flowers, bubbles (iOS ignores background-attachment: fixed) */
-  .sea { position: fixed; inset: 0; z-index: -2; background: linear-gradient(var(--sea-top), var(--sea-bottom) 60%, var(--sand) 60%); }
-  .sea::after { content: ''; position: fixed; inset: 0; background: rgba(255, 255, 255, 0.3); -webkit-mask: var(--flowers); mask: var(--flowers); }
-  .bubbles { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-  .bubbles span { position: absolute; bottom: -40px; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, 0.8); border-radius: 50%; animation: rise 11s linear infinite; }
-  .bubbles span:nth-child(1) { left: 6%; }
-  .bubbles span:nth-child(2) { left: 18%; width: 22px; height: 22px; animation-delay: 4s; animation-duration: 14s; }
-  .bubbles span:nth-child(3) { left: 35%; width: 10px; height: 10px; animation-delay: 7s; }
-  .bubbles span:nth-child(4) { left: 62%; width: 18px; height: 18px; animation-delay: 2s; animation-duration: 13s; }
-  .bubbles span:nth-child(5) { left: 80%; animation-delay: 6s; }
-  .bubbles span:nth-child(6) { left: 92%; width: 24px; height: 24px; animation-delay: 9s; animation-duration: 16s; }
+  /* ---- Scenery: FishSea */
 
   /* ---- Banner */
   .banner { position: relative; max-width: 760px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }
@@ -244,8 +231,6 @@
   .month-holidays { margin: 6px 0 0; color: var(--red); font-size: 0.85rem; font-weight: 700; }
   .site-footer { height: calc(28px + env(safe-area-inset-bottom)); }
 
-  @keyframes rise { to { transform: translate(12px, -110vh); } }
-
   /* ---- Small iPhones (SE / mini) */
   @media (max-width: 380px) {
     .board { padding: 8px 6px; }
@@ -253,8 +238,5 @@
     .banner-fish { width: 70px; }
     .speech { padding: 6px 10px; font-size: 0.85rem; }
     .day-num { left: 3px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .bubbles { display: none; }
   }
 </style>

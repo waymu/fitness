@@ -76,6 +76,7 @@ test('first visit: 名前を選んで入力 over the results; a pick opens the i
   await expect(page.locator('.navbar .ttl')).toHaveText('新年会');
   // (a title the bar shows whole: not again under it)
   await expect(page.locator('[data-cal-full-title]')).toHaveCount(0);
+  await expect(page.locator('[data-cal-fish], [data-day] .fish')).toHaveCount(0);
   await expect(page.locator('.navbar [data-share-lang]')).toHaveCount(2);
   await pickName(page, 1);
   await expect(board(page)).toHaveAttribute('data-mode', 'input');
@@ -300,6 +301,33 @@ test('who has answered, in the picker; the day detail: everyone as chips under �
   await expect(dd.locator('[data-cal-set="a"]')).toBeFocused();
   // (○ then △ inside the batch's wait: one write, the last)
   await expect.poll(() => relay.marks.at(-1)?.c).toEqual([['2027-01-10', 'a']]);
+});
+
+test('魚のテーマ: the sea, the title on the sign between the month’s two fish, a fish a day, the colours the month’s; the board as ever; 日本 | EN under it', async ({ page, relay }) => {
+  relay.cal = { ...calendar(3, { [id(1)]: { '2027-01': 'ooooooo' } }), opts: { type: 'poll', theme: 'fish', to: '' } };
+  await open(page);
+  const fish = page.locator('[data-cal-fish]');
+  await expect(fish).toHaveAttribute('data-cal-fish', '2027-01');
+  await expect(page.locator('[data-cal-sign]')).toHaveText('新年会');
+  await expect(page.locator('.navbar')).toHaveCount(0);
+  await expect(fish.locator('.top img')).toHaveCount(2);
+  expect(await fish.locator('.top img').first().evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  await expect(page.locator('[data-day] img.fish')).toHaveCount(31);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#3d7fd9');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+  // (the board as ever: the names' lines, a pick, a tap, 完了)
+  await expect(day(page, '2027-01-06').locator('.pn')).toHaveText(['さく', 'たろ', 'はな']);
+  await pickName(page, 0);
+  await day(page, '2027-01-06').tap();
+  await expect(day(page, '2027-01-06')).toHaveAttribute('data-mine', 'o');
+  await page.locator('[data-cal-done]').tap();
+  await expect.poll(() => relay.marks.map((b) => b.c)).toEqual([[['2027-01-06', 'o']]]);
+  // (the month stepped: the banner's fish and the colours follow it)
+  await page.locator('[data-month-next]').tap();
+  await expect(fish).toHaveAttribute('data-cal-fish', '2027-02');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f27aa8');
+  await page.locator('[data-share-lang="en"]').tap();
+  await expect(page.locator('[data-month] h3')).toHaveText('February 2027');
 });
 
 test('a title the bar cuts short: shown whole once under it', async ({ page, relay }) => {

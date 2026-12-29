@@ -6,15 +6,16 @@
   // when nobody answered). Either way the cell tinted in three steps of the ○ share, and a 候補日 (`best`) ringed in
   // gold, its number on a gold pill. Input: my mark drawn (Mark: ○ leaf, △ gold, ✕ soft ink; the shape, not the colour,
   // tells them apart), the cell tinted by it. A past day a faint flat cell (no tint), its answers drawn soft, still
-  // markable.
+  // markable. The fish theme (`fish`: the day's fish, an <img> of fish.ts's): it top-right, beside the number, clear of
+  // the lines and the count.
   import type { CalMark } from '#lib/contract/calendar.ts';
   import { dayTone } from '#lib/calendar/grid.ts';
   import { allIn, tintOf, type DayTally } from '#lib/calendar/summary.ts';
   import Mark from './Mark.svelte';
 
   interface Person { name: string; v: CalMark | '' }
-  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; people: readonly Person[] | null; best: boolean; label: string; onclick: () => void }
-  let { date, today, mode, tally, mine, people, best, label, onclick }: Props = $props();
+  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; people: readonly Person[] | null; best: boolean; fish: string | null; label: string; onclick: () => void }
+  let { date, today, mode, tally, mine, people, best, fish, label, onclick }: Props = $props();
   const past = $derived(date < today);
   const answered = $derived(tally.o + tally.a + tally.x > 0);
   const tint = $derived(mode === 'results' && !past && tally.o ? tintOf(tally) : 0);
@@ -24,6 +25,7 @@
 <button type="button" class={['day', dayTone(date)]} class:past class:named data-day={date} data-tint={tint || undefined} data-best={(mode === 'results' && best) || undefined}
   data-mine={mode === 'input' ? mine || 'none' : undefined} aria-label={label} data-sfx="tick" {onclick}>
   <span class="n" class:today={date === today}>{Number(date.slice(8))}</span>
+  {#if fish}<img class="fish" src={fish} alt="" decoding="async" />{/if}
   {#if mode === 'results'}
     {#if people}
       <span class="ppl" aria-hidden="true">
@@ -78,5 +80,7 @@
   [data-v='x'] .pm, [data-v='none'] { color: var(--text-soft); }
   [data-v='none'] .pn { font-weight: 600; }
   .past .p { opacity: .6; }
+  .fish { position: absolute; top: 2px; right: 2px; display: block; width: min(38%, 20px); height: auto; aspect-ratio: 120 / 136; pointer-events: none; }
+  .past .fish { opacity: .6; }
   .day:active { background: var(--hl); }
 </style>

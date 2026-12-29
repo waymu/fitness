@@ -9,7 +9,8 @@
   // them beside the colour); input: the holidays, the hint (till my first mark) and この月をまとめて (BulkFill). A cell's
   // results: up to NAMED_MAX members, a line each (their mark and short name); more, the ○ count. The 候補日 (summary.ts
   // bestDates) ringed on the grid, no list. A day tapped: input, my mark cycles; results, its detail (everyone's names).
-  // Who has answered: the picker's rows.
+  // Who has answered: the picker's rows. The friends' fish theme (`fish`, the kit: pub/calendar/CalendarShare) draws a
+  // fish a day; the month stepped to (`stepped`) is the page's too (its colours and banner follow it).
   import '#lib/i18n/calboard.ts';
   import { tick, untrack } from 'svelte';
   import { calDates, markAt, type CalMark } from '#lib/contract/calendar.ts';
@@ -30,11 +31,11 @@
   import WhoRow from './WhoRow.svelte';
   import Phrases from '#lib/components/ui/Phrases.svelte';
 
-  let { sync }: { sync: CalSync } = $props();
+  type FishKit = typeof import('#lib/calendar/fish.ts');
+  let { sync, fish = null, stepped = $bindable(null) }: { sync: CalSync; fish?: FishKit | null; stepped?: string | null } = $props();
   const today = $derived(dayKey(minuteNow()));
   const data = $derived(sync.data);
   const dates = $derived(calDates(data.months));
-  let stepped = $state<string | null>(null);
   const month = $derived(shownMonth(data.months, stepped, today));
   const name = $derived(data.members.find((m) => m.id === sync.me)?.name ?? null);
   const input = $derived(sync.mode === 'input' && !!sync.me);
@@ -108,7 +109,7 @@
     {#snippet cell(d)}
       {@const n = dayTally(data, d)}
       {@const mine = myMark(data, sync.me, d)}
-      <DayCell date={d} {today} mode={input ? 'input' : 'results'} tally={n} {mine} people={peopleOn(d)} best={best.has(d)} label={labelOf(d, mine, n)} onclick={() => (input ? sync.tap(d) : openDay(d))} />
+      <DayCell date={d} {today} mode={input ? 'input' : 'results'} tally={n} {mine} people={peopleOn(d)} best={best.has(d)} fish={fish?.fishSrc(d, true) ?? null} label={labelOf(d, mine, n)} onclick={() => (input ? sync.tap(d) : openDay(d))} />
     {/snippet}
   </MonthGrid>
   {#if !input && (best.size || !short)}

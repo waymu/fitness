@@ -18,10 +18,10 @@ export interface CalMember { id: string; name: string }
 /** A calendar's type (the header's): `poll` 日程調整 or `avail` 空き予定 (marked in the app only: the relay refuses a
  *  friend's mark). */
 export type CalType = 'poll' | 'avail';
-/** How friends see an `avail` calendar: the app's look or the fish one (pub/calendar). */
+/** How friends see a calendar's link: the app's look or the fish one (pub/calendar). */
 type CalTheme = 'plain' | 'fish';
-/** A calendar's options (`cal.opts`): its type (fixed once made), and an `avail` one's theme and the name its greeting
- *  calls (`to`: 「陽菜、会いたいよ！」; '' none). A `poll` one's are always the defaults. */
+/** A calendar's options (`cal.opts`): its type (fixed once made), its theme, and an `avail` one's name its greeting
+ *  calls (`to`: 「陽菜、会いたいよ！」; '' none: a `poll` one's always). */
 export interface CalOpts { type: CalType; theme: CalTheme; to: string }
 /** A calendar as the record keeps it (`cal`): `months` sorted, `members` in their order (an `avail` one's: its one row,
  *  the relay's); `upd` changes on a config edit only (never on a mark). @public (relay/src/calendar.ts, the app) */
@@ -127,17 +127,20 @@ const textIn = (v: unknown, max: number): string | null => {
 const textOf = (v: unknown, max: number): string => textIn(v, max) ?? '';
 
 const POLL: Readonly<CalOpts> = Object.freeze({ type: 'poll', theme: 'plain', to: '' });
-/** A calendar's options as read (a stored row's, a snapshot's, a reply's): an `avail` one's theme (else plain) and
- *  greeting's name (calName; past CAL_NAME_MAX, none); anything else a `poll` one's defaults. */
+/** A calendar's options as read (a stored row's, a snapshot's, a reply's): its theme (else plain), an `avail` one's
+ *  greeting's name (calName; past CAL_NAME_MAX, none); not an `avail` one, a `poll` one (none: its defaults). */
 export function calOptsOf(x: unknown): CalOpts {
-  return isRec(x) && x.type === 'avail' ? { type: 'avail', theme: x.theme === 'fish' ? 'fish' : 'plain', to: textOf(x.to, CAL_NAME_MAX) } : { ...POLL };
+  if (!isRec(x)) return { ...POLL };
+  const theme = x.theme === 'fish' ? 'fish' : 'plain';
+  return x.type === 'avail' ? { type: 'avail', theme, to: textOf(x.to, CAL_NAME_MAX) } : { ...POLL, theme };
 }
-/** A draft's options (calOptsOf, once sound), or its problem (`opts`: not an object, an unknown type or an `avail`
- *  one's unknown theme; `to`: a name past CAL_NAME_MAX or not text). None given, or `poll`: a `poll` calendar's. */
+/** A draft's options (calOptsOf, once sound), or its problem (`opts`: not an object, an unknown type or theme; `to`:
+ *  an `avail` one's name past CAL_NAME_MAX or not text). None given: a plain `poll` calendar's; a `poll` one's `to`
+ *  never read. */
 function draftOpts(x: unknown): CalOpts | { problem: string } {
-  if (x === undefined || (isRec(x) && x.type === 'poll')) return { ...POLL };
-  if (!isRec(x) || x.type !== 'avail' || (x.theme !== undefined && x.theme !== 'plain' && x.theme !== 'fish')) return { problem: 'opts' };
-  if (x.to !== undefined && textIn(x.to, CAL_NAME_MAX) === null) return { problem: 'to' };
+  if (x === undefined) return { ...POLL };
+  if (!isRec(x) || (x.type !== 'poll' && x.type !== 'avail') || (x.theme !== undefined && x.theme !== 'plain' && x.theme !== 'fish')) return { problem: 'opts' };
+  if (x.type === 'avail' && x.to !== undefined && textIn(x.to, CAL_NAME_MAX) === null) return { problem: 'to' };
   return calOptsOf(x);
 }
 

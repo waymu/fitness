@@ -384,9 +384,11 @@ describe('空き予定 (`avail`): one row, ours; its link only shows it', () => 
     expect(cal.members[0].id).toMatch(/^[0-9a-f]{8}$/);
     expect(share).toMatchObject({ kind: 'calendar', ref: cal.id, name: '忘年会' });
     expect(api(KEY_A, 'cal_list').cals[0]).toMatchObject({ id: cal.id, opts: AVAIL });
-    // (no members needed at all; a poll one's options are the defaults whatever was sent with them)
+    // (no members needed at all; a poll one keeps its theme, never a greeting)
     expect(made(KEY_A, { opts: { type: 'avail' }, members: undefined }).cal.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
-    expect(made(KEY_A, { opts: { type: 'poll', theme: 'fish', to: 'x' } }).cal.opts).toEqual(POLL);
+    const fishy = made(KEY_A, { opts: { type: 'poll', theme: 'fish', to: 'x' } }).cal;
+    expect(fishy.opts).toEqual({ ...POLL, theme: 'fish' });
+    expect(save(KEY_A, { id: fishy.id, upd: fishy.upd, opts: POLL }).cal.opts).toEqual(POLL);
     expect(save(KEY_A, { opts: { type: 'avail', to: 'あ'.repeat(17) } })).toEqual({ ok: false, error: 'bad_request', detail: 'to' });
     expect(save(KEY_A, { opts: { type: 'other' } })).toEqual({ ok: false, error: 'bad_request', detail: 'opts' });
   });

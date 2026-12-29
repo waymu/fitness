@@ -2,7 +2,8 @@
   // カレンダー's form (its sheet's last level; the sheet's verb 作成 / 保存 calls `submit`): 種類 (a new calendar's only:
   // 日程調整 | 空き予定, a line under it saying what it is; fixed once made), タイトル, 月（6か月まで）, then a 日程調整
   // one's members (new: the paste box, MemberPaste; 編集: MemberRows, ids kept through a rename) or a 空き予定 one's
-  // 呼びかけ (the name its link greets, the greeting said under it) and 見た目 (魚のテーマ, a switch). A problem (no
+  // 呼びかけ (the name its link greets, the greeting said under it), then either's 見た目 (魚のテーマ, a switch: how
+  // friends see its link). A problem (no
   // title, no month, no member, a name in coral) is said under the form on 作成, nothing sent; 保存 dropping members who
   // have marks asks first. Someone else's save in between (`stale`): the calendar read again and said, this form's
   // changes kept where theirs didn't touch the same part, else the form as the calendar now is.
@@ -68,7 +69,7 @@
     title: title.trim(),
     months,
     members: avail ? [] : editing ? rows.map((r) => (r.id ? { id: r.id, name: calName(r.name) } : { name: calName(r.name) })) : pastedNames(paste).map((c) => ({ name: c.name })),
-    opts: avail ? { type, theme: fish ? 'fish' : 'plain', to: toName } : { type, theme: 'plain', to: '' }
+    opts: { type, theme: fish ? 'fish' : 'plain', to: avail ? toName : '' }
   });
   /** The parts `a` changes from `b` (compared as text; a 空き予定 one's members never: its one row is the relay's). */
   function changes(a: Parts, b: Parts): Part[] {
@@ -173,19 +174,19 @@
       </label>
       <p class="note" data-cal-hi><Phrases text={toName ? t('cal.toNote', { line: t('calboard.hi', { name: toName }) }) : t('cal.toNone')} /></p>
     </section>
-    <section class="sec" aria-labelledby="cal-f-look">
-      <h3 id="cal-f-look" class="sec-label">{t('cal.fLook')}</h3>
-      <button type="button" class="prow" role="switch" aria-checked={fish} data-cal-fish data-sfx={fish ? 'toggle-off' : 'toggle-on'} onclick={() => (fish = !fish)}>
-        <span class="prl">{t('cal.fish')}<small>{t('cal.fishNote')}</small></span>
-        <span class="sw" aria-hidden="true"><i></i></span>
-      </button>
-    </section>
   {:else}
     <section class="sec" aria-labelledby="cal-f-members">
       <h3 id="cal-f-members" class="sec-label">{t('cal.fMembers')}</h3>
       {#if editing}<MemberRows bind:rows bind:bulk />{:else}<MemberPaste bind:text={paste} label={t('cal.paste')} />{/if}
     </section>
   {/if}
+  <section class="sec" aria-labelledby="cal-f-look">
+    <h3 id="cal-f-look" class="sec-label">{t('cal.fLook')}</h3>
+    <button type="button" class="prow" role="switch" aria-checked={fish} data-cal-fish data-sfx={fish ? 'toggle-off' : 'toggle-on'} onclick={() => (fish = !fish)}>
+      <span class="prl">{t('cal.fish')}<small>{t('cal.fishNote')}</small></span>
+      <span class="sw" aria-hidden="true"><i></i></span>
+    </button>
+  </section>
   {#if tried && problem}<p class="pb" role="alert" data-cal-problem={problem}><Phrases text={t(problem)} /></p>{/if}
 </form>
 
