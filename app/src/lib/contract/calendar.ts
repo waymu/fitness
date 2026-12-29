@@ -48,9 +48,10 @@ export const CAL_MARK_DAY_MAX = 2_000;
 export const CAL_MARK_PATH = '/share/mark';
 
 /** A reply of a mark write (`POST /share/mark`, `cal_mark`): the whole calendar (the write doubles as a refresh); gone
- *  (`off`: an unknown, turned-off or other-kind token, or a body whose token isn't token-shaped; `expired`); busy (a
- *  limit, a budget, shed: retry later); stale (well-formed, but the member or a date is no longer in the calendar); bad
- *  (malformed: shape, size, JSON; or a friend's on a 空き予定 calendar; dropped, never retried). */
+ *  (`off`: an unknown, turned-off or other-kind token, a body whose token isn't token-shaped, or a link whose calendar
+ *  is gone; `expired`); busy (a limit, a budget, shed: retry later); stale (well-formed, but the member or a date is no
+ *  longer in the calendar); bad (malformed: shape, size, JSON; or a friend's on a 空き予定 calendar; dropped, never
+ *  retried). */
 export type CalMarkReply =
   | { ok: true; data: CalData }
   | { ok: false; error: 'gone'; why: 'off' | 'expired' }
@@ -60,6 +61,9 @@ export type CalMarkReply =
 /** The mark reply gone `off`: an unknown, turned-off or other-kind token, a body without one, a link whose calendar is
  *  no more. @public (relay/src/calendar.ts, relay/src/share.ts) */
 export const CAL_GONE: CalMarkReply = { ok: false, error: 'gone', why: 'off' };
+/** The mark reply `bad`: a malformed write, or a friend's on a 空き予定 calendar. @public (relay/src/calendar.ts,
+ *  relay/src/share.ts) */
+export const CAL_BAD: CalMarkReply = { ok: false, error: 'bad' };
 
 const MARKS: readonly string[] = ['o', 'a', 'x'];
 const EMPTY = '-';
@@ -88,6 +92,9 @@ export function markAt(row: CalRow, date: string): CalMark | '' {
   const c = row[date.slice(0, 7)]?.[dayOf(date) - 1];
   return c !== undefined && MARKS.includes(c) ? (c as CalMark) : '';
 }
+
+/** A member's mark on a date in a calendar's data ('' none, or no member picked: `id` null). */
+export const markOf = (data: CalData, id: string | null, date: string): CalMark | '' => (id ? markAt(data.marks[id] ?? {}, date) : '');
 
 /** A month's string as kept: cut or padded to its days, anything but a mark '-'. */
 const monthRow = (month: string, s: string): string => {
@@ -128,7 +135,8 @@ const textOf = (v: unknown, max: number): string => textIn(v, max) ?? '';
 
 const POLL: Readonly<CalOpts> = Object.freeze({ type: 'poll', theme: 'plain', to: '' });
 /** A calendar's options as read (a stored row's, a snapshot's, a reply's): its theme (else plain), an `avail` one's
- *  greeting's name (calName; past CAL_NAME_MAX, none); not an `avail` one, a `poll` one (none: its defaults). */
+ *  greeting's name (calName; past CAL_NAME_MAX, none); not an `avail` one, a `poll` one (none: its defaults).
+ *  @public (relay/src/calendar.ts) */
 export function calOptsOf(x: unknown): CalOpts {
   if (!isRec(x)) return { ...POLL };
   const theme = x.theme === 'fish' ? 'fish' : 'plain';

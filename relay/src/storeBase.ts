@@ -29,13 +29,13 @@ export interface StoreIO {
   /** A stored row that isn't JSON (or not an object) was skipped, at `where` (a fold's name): the log's warning
    *  (`store.corrupt`), once a request per place. */
   corrupt?(where: string): void;
-  /** Events to the log: the stored ledger's (ledgerReady's `ledger.seed`, ledgerCheck's `ledger.drift`, farmKept's `farm.refused`), todoMigrate's `todo.migrate`, 共有's `share.budget`, the money's (finance.ts: `fin.check`, `fin.import`, `fin.pair`). */
+  /** Events to the log: the stored ledger's (ledgerReady's `ledger.seed`, ledgerCheck's `ledger.drift`, farmKept's `farm.refused`), todoMigrate's `todo.migrate`, 共有's (share.ts: `share`, `share.budget`, a snapshot's `do.error`), カレンダー's `cal`, the money's (finance.ts: `fin.check`, `fin.import`, `fin.pair`). */
   log?(e: RelayEvent['e'], d: Record<string, string | number | boolean>): void;
   /** A `todo` row was kept (やること's reminders: the object re-arms its alarm, pusher.ts). */
   onTodo?(): void;
   /** The object's small storage (storage.kv): 共有's friends' day (share.ts ShareDay). None: memory only. */
   kv?: { get<T>(k: string): T | undefined; put<T>(k: string, v: T): void };
-  /** 共有's friends' reads a Tokyo day (share.ts; default SHARE_DAY_MAX). */
+  /** 共有's friends' requests a Tokyo day, reads, photos and marks alike (share.ts; default SHARE_DAY_MAX). */
   shareDayMax?: number;
 }
 

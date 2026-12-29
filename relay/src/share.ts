@@ -24,7 +24,7 @@ import {
   sharedTrailsBuild, sharePicOf, type ShareAction, type ShareDev, type ShareKind, type ShareSource, type SharePicIn, type SharePicSize, type SharePreset, type ShareReadReply,
   type ShareRow, type SharedTrailFiles, type ShareToday, type ShareVisit
 } from '../../app/src/lib/contract/share.ts';
-import { calCellsOf, isCalMemberId, CAL_GONE, CAL_MARK_BODY_MAX, CAL_MARK_DAY_MAX, type CalCell, type CalMarkReply } from '../../app/src/lib/contract/calendar.ts';
+import { calCellsOf, isCalMemberId, CAL_BAD, CAL_GONE, CAL_MARK_BODY_MAX, CAL_MARK_DAY_MAX, type CalCell, type CalMarkReply } from '../../app/src/lib/contract/calendar.ts';
 import { fail, inserted, iso, type Rec, type RowRec, type Sql } from './sql.ts';
 import { WindowCounter } from './limit.ts';
 import { ipNet, ipOf, type GateOut, type ShareStop } from './gate.ts';
@@ -93,12 +93,16 @@ export interface ShareMarkIn { t: string; m: string; c: CalCell[]; ip: string }
 /** Its answer: 200 ok, stale, gone or bad (a 空き予定 calendar's); 429 or 503 busy (`spent`: the friends' day's budget
  *  is used up). */
 export interface ShareMarkOut { status: number; reply: CalMarkReply; spent?: true }
+/** Why a friend's mark past the token wasn't applied (the log's `share` `op: mark` `why`): the member or a date gone
+ *  (`stale`), a 空き予定 calendar's (`bad`), the link's calendar gone (`gone`), the link expired (`expired`). */
+type MarkWhy = 'stale' | 'bad' | 'gone' | 'expired';
+/** The marks' log lines (ShareCore.markLog): at most one an outcome this often. */
+const MARK_LOG_MS = 60_000;
 
 /** The read's answer to an unknown token, a turned-off link and a malformed body alike (CAL_GONE's bytes, the marks'
  *  answer). */
 export const SHARE_GONE: ShareReadReply = { ok: false, error: 'gone', why: 'off' };
 const BUSY = { ok: false, error: 'busy' } as const;
-const BAD_MARK: CalMarkReply = { ok: false, error: 'bad' };
 
 /** SHA-256 of the parts (joined by a newline), its first 8 bytes as hex. */
 const hash8 = (...parts: string[]): Promise<string> => digestHex(parts.join('\n'), 8);
@@ -113,19 +117,24 @@ export interface ShareIO {
    *  only; the trails' reads are this file's, by slot: trailReads). */
   source?: Pick<ShareSource, 'pack' | 'calendar'>;
   /** A friend's mark batch applied to a calendar (calendar.ts CalCore.apply). */
-  mark?(cal: string, m: string, c: CalCell[]): CalMarkReply;
+  mark(cal: string, m: string, c: CalCell[]): CalMarkReply;
   /** A stored row's data as an object (StoreBase rowRec: a corrupt one told). */
   rec: RowRec;
   /** A trail photo's picture (img.ts HIKE's `hike_img`), or null. */
   himg?(id: string): { type: string; bytes: Uint8Array } | null;
   /** The object's own small storage (storage.kv): the friends' day (ShareDay), one key. None: memory only. */
   kv?: { get<T>(k: string): T | undefined; put<T>(k: string, v: T): void };
-  /** The friends' reads a Tokyo day (default SHARE_DAY_MAX). */
+  /** The friends' requests a Tokyo day, reads, photos and marks alike (default SHARE_DAY_MAX). */
   dayMax?: number;
-  /** `share.budget` (warn): the day's budget reached, once a day (`what: 'mark'`: the calendars' writes', CAL_MARK_DAY_MAX). */
-  log?(e: 'share.budget', d: { n: number; max: number; what?: 'mark' }): void;
-  /** A link's snapshot that couldn't be built (served as none: fail closed), once a build (do.error). */
+  /** `share.budget` (warn): a budget reached, once a day: the friends' day (no `what`), the calendars' writes (`mark`,
+   *  CAL_MARK_DAY_MAX), one share's reads and marks (`link`, SHARE_LINK_DAY_MAX) or photos (`pic`,
+   *  SHARE_LINK_PIC_DAY_MAX). */
+  log?(e: 'share.budget', d: { n: number; max: number; what?: 'mark' | 'link' | 'pic' }): void;
+  /** A link's snapshot that couldn't be built (served as none: fail closed), once a build (a calendar's once a ref)
+   *  (do.error). */
   log?(e: 'do.error', d: { where: string; name: string; msg: string }): void;
+  /** A calendar link's marks past the token, by outcome (ShareCore.mark: markLog's fold, `n` since the last line). */
+  log?(e: 'share', d: { op: 'mark'; kind: 'calendar'; ok: boolean; why?: MarkWhy; n: number }): void;
 }
 
 /** The friends' day as kept (the object's kv, one key): its Tokyo date, the requests counted (`POST /share`, the
@@ -159,6 +168,10 @@ export class ShareCore {
   private counted = new WindowCounter(3_600_000);
   /** A visitor's mark writes a minute (SHARE_MARKS_PER_MINUTE). */
   private markers = new WindowCounter(60_000);
+  /** The marks' log by outcome (markLog): the marks since its last line, and that line's time. */
+  private marksTold = new Map<string, { n: number; at: number }>();
+  /** The calendars whose snapshot couldn't be built, told (calendarData: do.error once a ref). */
+  private calTold = new Set<string>();
   /** The last `trips` snapshot and the packing rows' generation it was built at (packGen: a packing row kept moves it,
    *  as a trail row's moves `gen`; no SQL to know: share.version's count(*) read every pack row on each friends' read). */
   private built: { gen: number; data: Record<string, unknown> | null } | null = null;
@@ -265,15 +278,20 @@ export class ShareCore {
     this.saveDay(now, reached);
     return true;
   }
-  /** One share's read against its day's (SHARE_LINK_DAY_MAX; a trails share's photos their own, SHARE_LINK_PIC_DAY_MAX:
-   *  friends browsing a big share's pictures never make its page busy): false past it (uncounted). */
+  /** One share's read or mark against its day's (SHARE_LINK_DAY_MAX; a trails share's photos their own,
+   *  SHARE_LINK_PIC_DAY_MAX: friends browsing a big share's pictures never make its page busy): false past it
+   *  (uncounted); its reach said once (`share.budget` `what: 'link' | 'pic'`) and the day put. */
   private chargeLink(id: string, now: number, pic = false): boolean {
-    const d = this.today(now), per = pic ? d.pics : d.per, n = per[id] ?? 0;
-    if (n >= (pic ? SHARE_LINK_PIC_DAY_MAX : SHARE_LINK_DAY_MAX)) return false;
+    const d = this.today(now), per = pic ? d.pics : d.per, n = per[id] ?? 0, max = pic ? SHARE_LINK_PIC_DAY_MAX : SHARE_LINK_DAY_MAX;
+    if (n >= max) return false;
     per[id] = n + 1;
+    if (n + 1 === max) {
+      this.io.log?.('share.budget', { n: max, max, what: pic ? 'pic' : 'link' });
+      this.saveDay(now, true);
+    }
     return true;
   }
-  /** The friends' reads today and the day's budget (share_list's `today`). */
+  /** The friends' requests today and the day's budget (share_list's `today`). */
   todayCount(now = this.io.now()): ShareToday {
     return { n: this.today(now).n, max: this.dayMax };
   }
@@ -498,12 +516,17 @@ export class ShareCore {
     });
   }
 
-  /** A `calendar` snapshot (its 1 + M rows, never held): null (GONE `off`) when no calendar has the ref. */
+  /** A `calendar` snapshot (its 1 + M rows, never held): null (GONE `off`) when no calendar has the ref, or when it
+   *  can't be built (fail closed; do.error once a ref). */
   private calendarData(ref: string): Record<string, unknown> | null {
     try {
       const src = this.source, snap = src ? shareSnapshot('calendar', src, ref) : null;
       return snap?.cal ? snap : null;
-    } catch {
+    } catch (e) {
+      if (!this.calTold.has(ref)) {
+        this.calTold.add(ref);
+        this.io.log?.('do.error', errData('share.calendar', e));
+      }
       return null;
     }
   }
@@ -515,26 +538,46 @@ export class ShareCore {
    *  minute (429), the calendars' writes a day (CAL_MARK_DAY_MAX, 503; `share.budget` `what: 'mark'` once at its
    *  reach), the write guard (`shed`, 503); then the friends' day (503 `spent`), the token (gone `off`: unknown, off or
    *  another kind; gone `expired`), the link's day (503), then the calendar's own answer (CalCore.apply: ok with the
-   *  whole calendar, `stale`, `bad` on a 空き予定 one, or gone `off` for a link left dangling). Never a visit; unlogged. */
+   *  whole calendar, `stale`, `bad` on a 空き予定 one, or gone `off` for a link left dangling). Never a visit. Logged
+   *  past the token (markLog): an expired link and the calendar's answers; an unknown or off token and busy say nothing
+   *  (a budget's reach: `share.budget`). */
   async mark(i: ShareMarkIn, shed: boolean): Promise<ShareMarkOut> {
     const now = this.io.now();
     const vk = await hash8(this.daySalt(now), ipNet(i.ip));
     if (this.markers.hit(vk, now) > SHARE_MARKS_PER_MINUTE) return { status: 429, reply: BUSY };
     const d = this.today(now);
-    if (d.w >= CAL_MARK_DAY_MAX || shed || !this.io.mark) return { status: 503, reply: BUSY };
+    if (d.w >= CAL_MARK_DAY_MAX || shed) return { status: 503, reply: BUSY };
     const r = this.byToken(i.t, now);
     if (r?.kind !== 'calendar' || r.end === 'off') return { status: 200, reply: CAL_GONE };
-    if (r.end) return { status: 200, reply: { ok: false, error: 'gone', why: 'expired' } };
+    if (r.end) {
+      this.markLog(now, 'expired');
+      return { status: 200, reply: { ok: false, error: 'gone', why: 'expired' } };
+    }
     // (a live link's mark only spends the friends' day, as a read)
     if (!this.charge(now)) return { status: 503, reply: BUSY, spent: true };
     if (!this.chargeLink(r.id, now)) return { status: 503, reply: BUSY };
     const reply = this.io.mark(r.ref, i.m, i.c);
+    if (reply.ok) this.markLog(now);
+    else if (reply.error !== 'busy') this.markLog(now, reply.error);
     if (reply.ok && ++d.w >= CAL_MARK_DAY_MAX && !d.wt) {
       d.wt = true;
       this.io.log?.('share.budget', { n: d.w, max: CAL_MARK_DAY_MAX, what: 'mark' });
       this.saveDay(now, true);
     }
     return { status: 200, reply };
+  }
+  /** A mark's outcome to the log (`share` `op: mark`, ok or `why`), folded as index.ts refusal folds the Worker's: the
+   *  first line at once, then at most one an outcome a minute (MARK_LOG_MS), `n` the marks since the last line (a
+   *  restart forgets them). */
+  private markLog(now: number, why?: MarkWhy): void {
+    const k = why ?? 'ok', c = this.marksTold.get(k) ?? { n: 0, at: -Infinity };
+    c.n++;
+    if (now - c.at >= MARK_LOG_MS) {
+      this.io.log?.('share', { op: 'mark', kind: 'calendar', ok: !why, ...(why ? { why } : {}), n: c.n });
+      c.n = 0;
+      c.at = now;
+    }
+    this.marksTold.set(k, c);
   }
 
   // ---------------------------------------------------------------- a trails share's photos
@@ -578,7 +621,8 @@ export class ShareCore {
     return { ok: true, n: this.dropEnded(iso(this.io.now() + 1), ids) };
   }
   /** The links ended (off or expired) before `cut` deleted with their visits and the day's hashes, how many: the
-   *  sweep's, and share_clear's (`cut` a millisecond past now; `only` those ids). Never a calendar. */
+   *  sweep's, and share_clear's (`cut` a millisecond past now; `only` those ids). A calendar's ended links too, never
+   *  the calendar itself. */
   private dropEnded(cut: string, only?: readonly string[]): number {
     return this.io.tx(() => {
       const keep = only && new Set(only);
@@ -702,7 +746,8 @@ async function friendJson(req: Request, allowed: string, max: number, gate?: Gat
   return isRec(b) && isShareToken(b.t) ? { b: b as Rec & { t: string }, ip, json } : json(SHARE_GONE);
 }
 
-/** The record's answer (`spent`: `stop` shut for the day), `no-store`; busy (503) when asking it threw. */
+/** The record's answer (`spent`: `stop` shut for the day), `no-store`; busy (503) when asking it threw (logged by the
+ *  `ask` the Worker passes: index.ts friendRpc). */
 async function friendAnswer(json: FriendJson, stop: ShareStop | undefined, ask: () => Promise<{ status: number; reply: ShareReadReply | CalMarkReply; spent?: true }>): Promise<Response> {
   try {
     const r = await ask();
@@ -732,7 +777,7 @@ export async function shareMarkRoute(req: Request, allowed: string, mark: (i: Sh
   if (f instanceof Response) return f;
   const { b, ip, json } = f;
   const c = b && calCellsOf(b.c), m = b?.m;
-  if (!b || !isCalMemberId(m) || !c) return json(BAD_MARK, 400);
+  if (!b || !isCalMemberId(m) || !c) return json(CAL_BAD, 400);
   return friendAnswer(json, stop, () => mark({ t: b.t, m, c, ip }));
 }
 

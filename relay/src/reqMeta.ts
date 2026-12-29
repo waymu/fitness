@@ -97,6 +97,9 @@ export function apiWithMeta(core: StoreCore, text: string, roleOf: (key: unknown
     if (action === 'ingest' && r.error === 'bad_request') meta.why = 'ingest.parse';
     // (finlog's refused field: its name only, finance.ts history)
     if (action === 'finlog' && r.error === 'bad_request') meta.why = `finlog.${typeof r.detail === 'string' && /^[a-z]{1,8}$/.test(r.detail) ? r.detail : 'body'}`;
+    // (a calendar action's refusal: its detail when a word (calendar.ts: a draft's problem, `cap`, `stale`, `gone`,
+    // `type`; cal_mark's `bad`), never a title or a name)
+    if (action.startsWith('cal_') && r.error === 'bad_request') meta.why = `cal.${typeof r.detail === 'string' && /^[a-z]{1,8}$/.test(r.detail) ? r.detail : 'body'}`;
     const exc = core.lastError();
     if (meta.st === 'unavailable' && exc) meta.exc = exc;
   } else if (action === 'events' && Array.isArray(r.results)) {

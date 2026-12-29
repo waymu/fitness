@@ -7,7 +7,7 @@
 // runtime (test/calendar.test.ts).
 import { isIsoAt, isWho, type Who } from '../../app/src/lib/contract/api.ts';
 import {
-  calCellsOf, calDataOf, calDraftOf, calName, calOptsOf, calShareDays, inCalRange, isCalId, isCalMemberId, withCells, CAL_GONE, CAL_LIVE_MAX,
+  calCellsOf, calDataOf, calDraftOf, calName, calOptsOf, calShareDays, inCalRange, isCalId, isCalMemberId, withCells, CAL_BAD, CAL_GONE, CAL_LIVE_MAX,
   CAL_NAME_MAX, type CalCell, type CalData, type CalDef, type CalMarkReply, type CalMarks, type CalMember, type CalRow
 } from '../../app/src/lib/contract/calendar.ts';
 import { newShareId, shareExp, type SharePreset, type ShareRow } from '../../app/src/lib/contract/share.ts';
@@ -47,8 +47,9 @@ export interface CalIO {
   tx<R>(fn: () => R): R;
   now(): number;
   shares: CalShares;
-  /** `cal` (info, a refusal warn): an edit's outcome, never a title or a name. */
-  log?(e: 'cal', d: { op: 'make' | 'edit' | 'del'; ok: boolean; why?: string }): void;
+  /** `cal` (info, a refusal too: storeObject.ts's level): a save's outcome (a make or an edit), never a title or a
+   *  name. */
+  log?(e: 'cal', d: { op: 'make' | 'edit'; ok: boolean; why?: string }): void;
 }
 
 type CalCols = { id: string; title: string; months: string; members: string; opts: string; by: string; at: string; upd: string };
@@ -56,7 +57,6 @@ const COLS = 'id, title, months, members, opts, by, at, upd';
 const INSERT_CAL = `INTO cal (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
 type Out = Rec & { ok: boolean };
 const STALE: CalMarkReply = { ok: false, error: 'stale' };
-const BAD: CalMarkReply = { ok: false, error: 'bad' };
 
 /** A stored row's months, members and options (stored by this file: the JSON is its own). */
 const defOf = (r: CalCols): CalDef => ({
@@ -130,7 +130,7 @@ export class CalCore {
       const r = this.row(id);
       if (!r) return CAL_GONE;
       const d = defOf(r);
-      if (friend && d.opts.type === 'avail') return BAD;
+      if (friend && d.opts.type === 'avail') return CAL_BAD;
       if (!d.members.some((x) => x.id === m) || !cells.every(([date]) => inCalRange(d.months, date))) return STALE;
       const held = this.io.sql.exec<{ marks: string }>('SELECT marks FROM cal_mark WHERE cal = ? AND member = ?', id, m).toArray()[0];
       this.put(id, m, withCells(held ? (JSON.parse(held.marks) as CalRow) : {}, d.months, cells), iso(this.io.now()));
@@ -221,7 +221,7 @@ export class CalCore {
   }
 
   /** `cal_del {id}`: the calendar, its marks and its links (their visits too: the link then answers gone `off`). One
-   *  already gone is ok. */
+   *  already gone is ok. Its log is the req line alone. */
   private del(b: Rec): Out {
     if (!isCalId(b.id)) return fail('bad_request');
     const id = b.id;
@@ -230,7 +230,6 @@ export class CalCore {
       this.io.sql.exec('DELETE FROM cal WHERE id = ?', id);
       this.io.shares.drop(id);
     });
-    this.io.log?.('cal', { op: 'del', ok: true });
     return { ok: true };
   }
 

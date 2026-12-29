@@ -272,6 +272,20 @@ describe('the other routes', () => {
     expect(added().filter((e) => e.e === 'gate.refused')).toEqual([{ e: 'gate.refused', l: 2, d: { why: 'net', n: 1, route: 'mark' } }]);
   });
 
+  it('/share and /share/mark: a record call that throws answers busy 503, told (do.error share.read, share.mark)', async () => {
+    store.shareRead = () => Promise.reject(new TypeError('Network connection lost.'));
+    store.shareMark = () => Promise.reject(new Error('reset'));
+    const post = (path: string, body: unknown) => call(path, { method: 'POST', headers: { Origin: FRIENDS, 'CF-Connecting-IP': '203.0.113.9' }, body: JSON.stringify(body) });
+    const r = await post('/share', { t: 'a'.repeat(22) });
+    expect([r.status, await r.json()]).toEqual([503, { ok: false, error: 'busy' }]);
+    expect((await post('/share/mark', { t: 'a'.repeat(22), m: '0a1b2c3d', c: [['2026-12-01', 'o']] })).status).toBe(503);
+    await settle();
+    expect(added().filter((e) => e.e === 'do.error')).toEqual([
+      { e: 'do.error', l: 2, d: { where: 'share.read', name: 'TypeError', msg: 'Network connection lost.' } },
+      { e: 'do.error', l: 2, d: { where: 'share.mark', name: 'Error', msg: 'reset' } }
+    ]);
+  });
+
   it('/admin refuses an unsigned request before the record, counted (admin.refused)', async () => {
     expect((await call('/admin', { method: 'POST', body: '{"op":"counts"}' })).status).toBe(401);
     expect(calls['STORE.adminSigned']).toBeUndefined();

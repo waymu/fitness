@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAL_CELLS_MAX, CAL_MEMBERS_MAX, calCellsOf, calDataOf, calDates, calDraftOf, calMarkReplyOf, calNameKey, calShareDays, inCalRange, isCalId, isCalMemberId,
-  markAt, withCells, type CalCell
+  markAt, markOf, withCells, type CalCell
 } from './calendar.ts';
 import { DAY_MS } from './tokyo.ts';
 
@@ -39,6 +39,10 @@ describe('a row’s marks', () => {
     const row = { '2027-01': `oax${dash(28)}` };
     expect([markAt(row, '2027-01-01'), markAt(row, '2027-01-02'), markAt(row, '2027-01-03'), markAt(row, '2027-01-04'), markAt(row, '2027-02-01')]).toEqual(['o', 'a', 'x', '', '']);
     expect(markAt({ '2027-01': 'z' }, '2027-01-01')).toBe('');
+  });
+  it('markOf reads a member’s mark in a calendar’s data: none without a pick or a row', () => {
+    const data = { id: ID, title: 't', months: M, members: [], marks: { m1: { '2027-01': `-o${dash(29)}` } }, opts: POLL, upd: 'u' } as Parameters<typeof markOf>[0];
+    expect([markOf(data, 'm1', '2027-01-02'), markOf(data, 'm1', '2027-01-01'), markOf(data, 'm2', '2027-01-02'), markOf(data, null, '2027-01-02')]).toEqual(['o', '', '', '']);
   });
   it('withCells sets and clears, leaves the row untouched, drops a month emptied, ignores a cell out of range; idempotent', () => {
     const row = { '2027-01': `o${dash(30)}` };

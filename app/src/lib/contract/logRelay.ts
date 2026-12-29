@@ -26,9 +26,11 @@ const RELAY_EVENTS = {
   // the keyless public routes' gate (relay/src/gate.ts): refused before any object, the account's day
   // past 60 % of its Worker or DO requests (day) or a network past its minute (net); route: which; n since the last line
   "gate.refused": { src: 'r', f: { why: ['day', 'net'], route: ['share', 'sharep', 'img', 'himg', 'mark'], n: 'n' } },
-  // the friends' day's budget (relay/src/share.ts, docs/sharing.md "Guardrails"): reached (warn, once a
-  // Tokyo day): n the reads counted, max the budget; every share answers busy until the day turns
-  "share.budget": { src: 'r', f: { n: 'n', max: 'n', what: ['mark'] } },
+  // a friends' budget reached (relay/src/share.ts, docs/sharing.md "Guardrails"; warn, once a Tokyo day each): n the
+  // requests counted, max the budget. No `what`: the friends' day, every share busy until the day turns; mark: the
+  // calendars' writes, every calendar's marks busy; link, pic: one share's reads and marks, a trails share's photos,
+  // that share busy
+  "share.budget": { src: 'r', f: { n: 'n', max: 'n', what: ['mark', 'link', 'pic'] } },
   // a hello welcomed: the page's build, protocol revision and seat tables (b pr sv), whether its person already had a
   // socket in (re: presence re), the room's sockets, the builds of the others here (bA bB bG)
   "ws.hello": { src: 'r', f: { b: 't', pr: 'n', sv: 't', re: 'b', socks: 'n', bA: 't', bB: 't', bG: 't', dv: 't' } },
@@ -79,13 +81,16 @@ const RELAY_EVENTS = {
   // `POST /himg` the same for a トレイル photo (k: hike)
   img: { src: 'r', f: { ms: 'n', inB: 'n', ok: 'b', dup: 'b', k: ['hike'], err: ['unauthorized', 'bad_request', 'too_large', 'bad_type', 'bad_dims', 'exif', 'bad_id', 'cap', 'unavailable'] } },
   // 共有リンク (relay/src/share.ts): a link made or changed (`/api`; refused: a bad request or past the caps), a
-  // visitor's counted read (`POST /share`; bots, repeats, gone and busy reads say nothing); never the token, the id, an
-  // IP or a hash; a 削除 carries no kind (the link's gone), 全部削除 how many went (n)
-  share: { src: 'r', f: { op: ['make', 'set', 'del', 'clear', 'read'], kind: ['trips', 'trails', 'calendar', 'other'], ok: 'b', why: ['bad', 'cap', 'live', 'counted'], n: 'n', ms: 'n' } },
-  // カレンダー (relay/src/calendar.ts): a calendar made, edited or deleted over `/api`, its outcome and a refusal's why
+  // visitor's counted read (`POST /share`; bots, repeats, gone and busy reads say nothing), a calendar link's marks
+  // (`POST /share/mark`, op mark: by outcome, ok or why stale, bad, gone (its calendar gone), expired; n the marks folded
+  // since the last line, at most one a minute each; an unknown or off token and busy say nothing); never the token,
+  // the id, an IP or a hash; a 削除 carries no kind (the link's gone), 全部削除 how many went (n)
+  share: { src: 'r', f: { op: ['make', 'set', 'del', 'clear', 'read', 'mark'], kind: ['trips', 'trails', 'calendar', 'other'], ok: 'b', why: ['bad', 'cap', 'live', 'counted', 'stale', 'gone', 'expired'], n: 'n', ms: 'n' } },
+  // カレンダー (relay/src/calendar.ts): a calendar made or edited over `/api` (info), its outcome and a refusal's why
   // (cap: past 30 calendars; stale: edited since the editor read it; gone; type: an edit changing its type; bad); never
-  // a title or a name. The marks say nothing (the req line has the keyed ones; the friends' are unlogged)
-  cal: { src: 'r', f: { op: ['make', 'edit', 'del'], ok: 'b', why: ['bad', 'cap', 'stale', 'gone', 'type'] } },
+  // a title or a name. A delete is its req line alone; the keyed marks their req lines (a refusal's why `cal.<detail>`),
+  // the friends' `share` op mark
+  cal: { src: 'r', f: { op: ['make', 'edit'], ok: 'b', why: ['bad', 'cap', 'stale', 'gone', 'type'] } },
   // `POST /grade` (relay/src/gradeRoute.ts): the sentence's length (inC), the time, the outcome, the verdict and who
   // gave it (the wasei list or the AI), never the sentence or the answer; hedged: a second identical call started
   // (no answer in 2.5 s), won: which call answered first

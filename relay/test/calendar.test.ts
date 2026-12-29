@@ -1,10 +1,12 @@
 // カレンダー on the relay (src/calendar.ts, share.ts ShareCore.mark and shareMarkRoute; docs/sharing.md): the members'
 // actions (save: a new calendar and its link, an edit's `upd`, renames, removals, months pruned, the link extended;
 // list, get, delete with its links; the 30 cap; the guest), the keyed cal_mark (none of the friends' budgets; its
-// refusals /api Fails), the friends' `POST /share/mark` (the route's refusals before the record, the record's limits in
-// order, `stale`, idempotent cells, the reply), the backup's rows (7 columns, `{}` options), 空き予定 (`avail`).
+// refusals /api Fails, a refusal's req line), the friends' `POST /share/mark` (the route's refusals before the record,
+// the record's limits in order, `stale`, idempotent cells, the reply, its log lines), the backup's rows (8 columns, a
+// dump's 7 or `{}` options), 空き予定 (`avail`).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreCore } from '../src/store.ts';
+import { apiWithMeta } from '../src/reqMeta.ts';
 import { shareMarkRoute, SHARE_MARKS_PER_MINUTE, type ShareMarkIn, type ShareMarkOut } from '../src/share.ts';
 import { ShareStop } from '../src/gate.ts';
 import { CAL_LIVE_MAX, CAL_MARK_DAY_MAX, type CalCell, type CalData, type CalDef } from '../../app/src/lib/contract/calendar.ts';
@@ -137,7 +139,8 @@ describe('cal_save, cal_list, cal_get, cal_del', () => {
     mark(cal.id, cal.members[0].id, [['2026-12-01', 'o']]);
     expect((await store.share.read({ t: share.token, self: false, ip: '203.0.113.9', ua: 'Mozilla/5.0 (iPhone)', cc: 'JP' })).why).toBe('counted');
     expect(api(KEY_B, 'cal_del', { id: cal.id })).toEqual({ ok: true });
-    expect(logged.at(-1)).toEqual(['cal', { op: 'del', ok: true }]);
+    // (a delete's log is its req line alone)
+    expect(logged).toEqual([['cal', { op: 'make', ok: true }]]);
     for (const t of ['cal', 'cal_mark', 'share', 'share_visit', 'share_seen']) expect(db.sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${t}`).toArray()[0].n, t).toBe(0);
     expect((await store.share.read({ t: share.token, self: false, ip: '203.0.113.9', ua: 'x', cc: '' })).reply).toEqual({ ok: false, error: 'gone', why: 'off' });
     expect((await friend({ t: share.token, m: cal.members[0].id, c: [['2026-12-01', 'x']] })).reply).toEqual({ ok: false, error: 'gone', why: 'off' });
@@ -162,6 +165,18 @@ describe('the keyed cal_mark (the app’s own: none of the friends’ budgets)',
     expect(api(KEY_A, 'cal_mark', { id: cal.id, m, c: Array.from({ length: 63 }, (_, i) => [`2026-12-${String((i % 31) + 1).padStart(2, '0')}`, 'o']) }).detail).toBe('bad');
   });
 
+  it('a calendar action’s refusal names its rule on the req line (`cal.<detail>`, a word only, else `cal.body`), never a title', () => {
+    const { cal } = made();
+    const meta = (b: Record<string, unknown>) => apiWithMeta(store, JSON.stringify({ key: KEY_A, ...b }), () => 'A').meta;
+    expect(meta({ action: 'cal_save', title: ' ', months: ['2027-01'], members: [{ name: 'x' }] })).toMatchObject({ action: 'cal_save', st: 'bad_request', why: 'cal.title' });
+    expect(meta({ action: 'cal_save', id: cal.id, upd: 'old', title: '忘年会', months: cal.months, members: cal.members }).why).toBe('cal.stale');
+    expect(meta({ action: 'cal_get', id: '0'.repeat(16) }).why).toBe('cal.gone');
+    expect(meta({ action: 'cal_get', id: 'x' }).why).toBe('cal.body');
+    expect(meta({ action: 'cal_mark', id: cal.id, m: 'nope', c: [] }).why).toBe('cal.bad');
+    expect(meta({ action: 'cal_mark', id: cal.id, m: 'ffffffff', c: [['2026-12-01', 'o']] }).why).toBe('cal.stale');
+    expect(meta({ action: 'cal_list' })).not.toHaveProperty('why');
+  });
+
   it('skips the friends’ day, the mark-day cap, the stop and the write guard; the key’s minute still holds (busy)', async () => {
     mk({ dayMax: 1 });
     const { cal, share } = made();
@@ -183,7 +198,7 @@ describe('ShareCore.mark (the friends’ write past the Worker)', () => {
     m = cal.members[0].id;
   });
 
-  it('ok: the whole calendar (a write doubles as a refresh); idempotent; last writer wins a cell, nobody else’s touched; a clear deletes the row; never a visit, unlogged', async () => {
+  it('ok: the whole calendar (a write doubles as a refresh); idempotent; last writer wins a cell, nobody else’s touched; a clear deletes the row; never a visit', async () => {
     const a = await friend({ t: share.token, m, c: [['2026-12-01', 'o'], ['2026-12-02', 'x']] });
     expect(a).toEqual({ status: 200, reply: { ok: true, data: expect.objectContaining({ id: cal.id, marks: { [m]: { '2026-12': row('ox', 31) } } }) } });
     expect((await friend({ t: share.token, m, c: [['2026-12-01', 'o'], ['2026-12-02', 'x']] })).reply).toEqual(a.reply);
@@ -196,7 +211,39 @@ describe('ShareCore.mark (the friends’ write past the Worker)', () => {
     await friend({ t: share.token, m: other, c: [['2026-12-01', '']] });
     expect(Object.keys(marks(cal.id))).toEqual([m]);
     expect(api(KEY_A, 'share_visits', { id: share.id }).row.views).toBe(0);
-    expect(logged.filter(([e]) => e !== 'cal')).toEqual([]);
+    // (six ok marks in a minute: one line, the first)
+    expect(logged.filter(([e]) => e !== 'cal')).toEqual([['share', { op: 'mark', kind: 'calendar', ok: true, n: 1 }]]);
+  });
+
+  it('logged past the token by outcome (`share` op mark): the first at once, then a line a minute each, `n` the marks since; an unknown or off token, a shed and a visitor’s 429 say nothing', async () => {
+    const c: CalCell[] = [['2026-12-01', 'o']];
+    const lines = () => logged.filter(([e, d]) => e === 'share' && d.op === 'mark').map(([, d]) => d);
+    const line = (ok: boolean, n: number, why?: string) => ({ op: 'mark', kind: 'calendar', ok, ...(why ? { why } : {}), n });
+    await friend({ t: share.token, m, c });
+    await friend({ t: share.token, m, c });
+    await friend({ t: share.token, m: 'ffffffff', c });
+    expect(lines()).toEqual([line(true, 1), line(false, 1, 'stale')]);
+    // silent: an unknown token, a shed, a visitor's 21st (the 20 before it folded in)
+    await friend({ t: 'A'.repeat(22), m, c });
+    await friend({ t: share.token, m, c }, true);
+    for (let i = 0; i <= SHARE_MARKS_PER_MINUTE; i++) await friend({ t: share.token, m, c, ip: '198.51.100.77' });
+    expect(lines()).toHaveLength(2);
+    now += 60_000;
+    await friend({ t: share.token, m, c });
+    expect(lines().at(-1)).toEqual(line(true, 22));
+    // a link whose calendar is gone, a 空き予定 one's, an off link (silent), an expired one
+    const two = made(KEY_A, { title: 'B' });
+    db.sql.exec('DELETE FROM cal WHERE id = ?', two.cal.id);
+    await friend({ t: two.share.token, m, c });
+    const av = made(KEY_A, { opts: AVAIL });
+    await friend({ t: av.share.token, m: av.cal.members[0].id, c });
+    api(KEY_A, 'share_set', { id: share.id, off: true });
+    await friend({ t: share.token, m, c });
+    api(KEY_A, 'share_set', { id: share.id, off: false });
+    now += 91 * DAY;
+    await friend({ t: share.token, m, c });
+    expect(lines().slice(3)).toEqual([line(false, 1, 'gone'), line(false, 1, 'bad'), line(false, 1, 'expired')]);
+    for (const x of [share.token, cal.id, m, '忘年会']) expect(JSON.stringify(logged)).not.toContain(x);
   });
 
   it('a link left dangling (its calendar gone, after a restore) answers gone `off` on a mark as on a read', async () => {
@@ -258,6 +305,9 @@ describe('ShareCore.mark (the friends’ write past the Worker)', () => {
     }
     expect((await friend({ t: share.token, m, c })).status).toBe(200);
     expect(await friend({ t: share.token, m, c, ip: '198.51.100.9' })).toEqual({ status: 503, reply: { ok: false, error: 'busy' } });
+    // (its reach said once, at the 1,000th; the busy one past it no mark line)
+    expect(logged.filter(([e]) => e === 'share.budget' || e === 'share')).toEqual([['share.budget', { n: 1000, max: 1000, what: 'link' }], ['share', { op: 'mark', kind: 'calendar', ok: true, n: 1 }]]);
+    logged.length = 0;
     // the marks' own day: every calendar's together
     const two = made(KEY_A, { title: 'B' });
     const day = kv.get('share_day') as { w: number };
@@ -359,7 +409,7 @@ describe('the backup’s rows', () => {
     expect(fresh.handle({ key: KEY_A, action: 'cal_get', id: av.id }, 0)).toMatchObject({ ok: true, cal: { opts: AVAIL, members: av.members }, marks: { [av.members[0].id]: { '2026-12': row('', 23) + 'o' + row('', 7) } } });
   });
 
-  it('a row still `{}` (made before 2026-12-28, never edited) dumps its options whole and loads back with its marks; options that aren’t an object skip the row', () => {
+  it('a row still `{}` (made before the options, never edited) dumps its options whole and loads back with its marks; options that aren’t an object skip the row', () => {
     const { cal } = made();
     mark(cal.id, cal.members[0].id, [['2026-12-01', 'o']]);
     db.sql.exec("UPDATE cal SET opts = '{}'");

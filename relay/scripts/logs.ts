@@ -295,11 +295,12 @@ function report(rows: Row[], since: number, cut: number | null): void {
   table('Usage (counters)', ['n', 'what'], [...use.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => [n, k]));
   // the pages that log nothing of their own (bare: no sync/log.ts): /money and the desk by their money reads (req `k`),
   // /gym by gym-bot's day counts on the backup line (gymViews: the app's sheet, gymPageViews: /gym from LINE), the
-  // friends' viewer by its counted visits (`share`)
+  // friends' viewer by its counted visits (`share` op read) and its calendars' marks (`share` op mark: each line's `n`)
   const fin = req.filter((r) => r.d.action === 'snapshot' && r.d.k);
   const backups = rows.filter((r) => r.ev === 'cron.backup');
   const tot = (f: string) => backups.reduce((n, r) => n + (Number(r.d[f]) || 0), 0);
-  const visits = rows.filter((r) => r.ev === 'share');
+  const visits = rows.filter((r) => r.ev === 'share' && r.d.op === 'read');
+  const marks = rows.filter((r) => r.ev === 'share' && r.d.op === 'mark').reduce((n, r) => n + (Number(r.d.n) || 0), 0);
   table('Bare pages (no log of their own)', ['page', 'reads', 'sessions', 'who'], [
     ...(['fin', 'bank'] as const).map((k) => {
       const xs = fin.filter((r) => r.d.k === k);
@@ -307,7 +308,8 @@ function report(rows: Row[], since: number, cut: number | null): void {
     }),
     ['/gym from LINE (config reads, nightly)', tot('gymPageViews'), '-', '-'],
     ['ジム sheet (config reads, nightly)', tot('gymViews'), '-', '-'],
-    ['friends\' viewer (counted visits, share events)', visits.length, '-', '-']
+    ['friends\' viewer (counted visits, share read)', visits.length, '-', '-'],
+    ['friends\' marks (share mark, n summed)', marks, '-', '-']
   ].filter((r) => Number(r[1]) > 0));
   // (the failed fetches, and the daily health since 2026-11-13: every ok fetch before)
   const cron = rows.filter((r) => r.ev === 'cron.wx'), failed = cron.filter((r) => r.d.ok !== true);

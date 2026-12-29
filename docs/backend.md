@@ -28,8 +28,8 @@ in the dump, `hike_img` in its own bundles ([runbook §6](ops/runbook.md#6-backu
 | `events` | `at`, `person`, `id`, `type`, `data` (JSON) | `event` / `events`; `id` client-generated |
 | `uploads` | `at`, `person`, `status`, `bytes`, `error` | `ingest`'s audit (never the body or key); 60 days |
 
-Side tables (never synced) include カレンダー's `cal` (`months`, `members`, `opts` JSON: the type, 日程調整 or 空き予定, and a
-空き予定 one's theme and greeting; a row from before 2026-12-28 `{}`) and `cal_mark` (a row a member, `marks` a packed
+Side tables (never synced) include カレンダー's `cal` (`months`, `members`, `opts` JSON: `CalOpts`, the type, the theme,
+a 空き予定 one's greeting; an old row's `{}` reads as 日程調整) and `cal_mark` (a row a member, `marks` a packed
 `CalRow`), `relay/src/calendar.ts`.
 
 ## Events

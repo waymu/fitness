@@ -20,9 +20,9 @@ A share has a 22-character token (16 random bytes), an expiry (1週間 · 1か�
 most 20 live a kind (`SHARE_LINKS_MAX`; 2 a calendar). The token rides in the URL's fragment (`shareUrl`): never sent
 to Pages, never in a Referer.
 
-**API** (`/api`, any of the three keys; shapes in `relay/src/share.ts`): `share_list` (`today`: the friends' reads),
-`share_make` (`cap` past the live links), `share_set`, `share_visits`, `share_del` (an ended link, never a calendar's),
-`share_clear` (ended links, ≤ 500).
+**API** (`/api`, any of the three keys; shapes in `relay/src/share.ts`): `share_list` (`today`: the friends' requests),
+`share_make` (`cap` past the live links), `share_set`, `share_visits`, `share_del` (an ended link, a calendar's too;
+never the calendar itself), `share_clear` (ended links, ≤ 500).
 
 ## The visitor's reads
 - **`POST /share`** `{t}` (text/plain JSON; `self: true` from a paired phone: not a visit) → `{ok: true, kind, ref,
@@ -33,7 +33,9 @@ to Pages, never in a Referer.
   `[date, 'o' | 'a' | 'x' | '']`, `calCellsOf`) applied cell by cell (last writer wins a cell; idempotent) → the whole
   `CalData` (a write is a refresh); 200 `stale` (the member or a date gone: nothing applied); 200 gone (also a body
   without a token-shaped `t`); 400 `bad` (never retried); 200 `bad` on a 空き予定 calendar (nothing applied); busy.
-  Anyone with a 日程調整 link marks as any listed name. Never a visit; unlogged.
+  Anyone with a 日程調整 link marks as any listed name. Never a visit. Logged past the token: `share` `op: mark`, ok or
+  `why` `stale` · `bad` · `gone` (its calendar gone) · `expired`, a line a minute each at most (`n` the marks since);
+  an unknown or off token and busy say nothing.
 - **`GET /share/p/<token>/<key>/<n>?s=th|full`** (`sharePicPath`): the thumb or the picture from `hike_img`, only while
   the share is live and the photo is in its snapshot (else 404); `private, max-age=86400`. Never a visit.
 - All three answer only `SHARE_ORIGINS` (`https://umeway.github.io`, localhost, an `<img>` without an Origin), never
@@ -78,7 +80,7 @@ All cheap in Durable Object writes (`relay/src/share.ts`, `relay/src/gate.ts`):
   batches (a restart undercounts by ≤ 9). Past it: 503, the isolate shuts the routes till Tokyo midnight
   (`ShareStop`), one warn `share.budget` and `/health/log`'s `shareFull` (health.yml alerts).
 - **A share's day:** 1,000 reads and marks (`SHARE_LINK_DAY_MAX`), then 503 for that share; a trails share's photos
-  apart, 3,000 (`SHARE_LINK_PIC_DAY_MAX`). **The marks' day:** 2,000 writes, all calendars (`CAL_MARK_DAY_MAX`;
+  apart, 3,000 (`SHARE_LINK_PIC_DAY_MAX`); `share.budget` `what: link` / `pic` once. **The marks' day:** 2,000 writes, all calendars (`CAL_MARK_DAY_MAX`;
   `share.budget` `what: mark` once), then busy; busy too while the write guard sheds (held 60 s: `writesCached`).
 - **The gate** (before any object): 503 past 60 % of the account's day of Worker or DO requests; 429 past a network's
   minute in the isolate (`/share` 30, pictures 120, `/share/mark` 20); `gate.refused` logged at most once a minute.

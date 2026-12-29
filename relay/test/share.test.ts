@@ -1,7 +1,7 @@
 // 共有 on the relay (src/share.ts, docs/sharing.md): the members' actions as A, B and the guest (each
 // other's links too); the caps; the visitor's read (an unknown token and a turned-off link alike,
 // an expired one with its date); what is a visit (once, not a bot, not our own phone, not a reload within 30 minutes),
-// the day's salt and its turn, the 500 visits kept, the 90-day sweep, 削除 of ended links (one, all; never a calendar),
+// the day's salt and its turn, the 500 visits kept, the 90-day sweep, 削除 of ended links (one, all; a calendar's too, never the calendar),
 // the limits; the Worker's gate (junk never reaches the record); the dump and its load (an older dump's too); the
 // migrations on a populated record (the purge of every
 // share, step 21); a `trails` share (every trail, anyone's hikes, the guest's too, with their photos) read live; the
@@ -712,6 +712,8 @@ describe('the friends’ day (ShareCore: every share’s reads and photos togeth
     expect((await read(c.token, { ip: '192.0.2.10' })).status).toBe(200);
     for (let i = 0; i < 1999; i++) p();
     expect(p()).toEqual({ status: 503 });
+    // (each reach said once: share.budget link, pic)
+    expect(logged.filter(([e]) => e === 'share.budget')).toEqual([['share.budget', { n: 1000, max: 1000, what: 'link' }], ['share.budget', { n: 3000, max: 3000, what: 'pic' }]]);
   });
 });
 
@@ -726,6 +728,13 @@ describe('a `calendar` share (the ref per kind: the calendar’s id)', () => {
     expect(r.why).toBe('counted');
     db.sql.exec('DELETE FROM cal');
     expect((await read(share.token, { ip: '198.51.100.5' })).reply).toEqual(SHARE_GONE);
+  });
+
+  it('a snapshot that can’t be built is served as none (fail closed), told once a calendar: do.error', async () => {
+    const a = cal(), b = cal();
+    (store.share as unknown as { io: { source: { calendar: () => never } } }).io.source.calendar = () => { throw new TypeError('a new shape'); };
+    for (const t of [a.share.token, a.share.token, b.share.token]) expect((await read(t)).reply).toEqual(SHARE_GONE);
+    expect(logged.filter(([e]) => e === 'do.error')).toEqual([['do.error', { where: 'share.calendar', name: 'TypeError', msg: 'a new shape' }], ['do.error', { where: 'share.calendar', name: 'TypeError', msg: 'a new shape' }]]);
   });
 
   it('share_make: the ref must be a calendar’s id that exists, 2 live a calendar (`cap`); share_list names it by the title (null once it dangles)', () => {

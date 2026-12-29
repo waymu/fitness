@@ -424,7 +424,7 @@ export class IslandStore extends DurableObject<Env> implements StoreRoom {
   }
 
   /** RPC from `POST /share/mark` (share.ts shareMarkRoute: the gate and the shape passed): a friend's calendar marks
-   *  (ShareCore.mark), the write guard as writesCached holds it. Unlogged. */
+   *  (ShareCore.mark: its outcomes past the token logged, folded, there), the write guard as writesCached holds it. */
   async shareMark(i: ShareMarkIn): Promise<ShareMarkOut> {
     const w = await this.writesCached();
     const r = await this.core.share.mark(i, w.shed);

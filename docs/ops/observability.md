@@ -48,13 +48,17 @@ demo and under automation (unless `?log=on`).
   Worker or DO requests (`day`) or a network's minute (`net`).
 - Failures: warn `do.error` (recovered); error for a cron's or job's (a job's once a day), scrubbed `msg`; `do.alarm`
   a lost alarm. `dv` joins `ws.hello`, `room.*`, `ws.close`.
-- By area: `share`, `share.budget` ([sharing](../sharing.md#guardrails)); `cron.backup` (the App's mint failure, the
-  bots' counts); `cron.places`; `cf.usage` (Jobs' usage read); `fin.import`, `fin.pair` (counts only), `req`
-  `forbidden` `why: 'fin'` (a guest at the money's gate); `cron.nightly` (`nightly.ts`: ledger check, `fin.check`
-  [money check](../finance.md#the-nightly-check), link sweep, prunes).
+- By area: `share` (a link changed, a counted visit, a calendar link's marks: `op: mark` by outcome, `n` folded a
+  minute), `share.budget` (`what`: none the friends' day, `mark`, `link`, `pic`; [sharing](../sharing.md#guardrails));
+  `do.error` `share.read` / `share.mark` (a friends' route's record call threw: busy) and `share.trips` / `share.trails`
+  / `share.calendar` (a snapshot not built: gone); `cal` (a calendar made or edited: `ok`, `why` bad · cap · stale ·
+  gone · type; a delete and the keyed marks are their `req` alone, a refusal's `why` `cal.<detail>`); `cron.backup`
+  (the App's mint failure, the bots' counts); `cron.places`; `cf.usage` (Jobs' usage read); `fin.import`, `fin.pair`
+  (counts only), `req` `forbidden` `why: 'fin'` (a guest at the money's gate); `cron.nightly` (`nightly.ts`: ledger
+  check, `fin.check` [money check](../finance.md#the-nightly-check), link sweep, prunes).
 - **The bare pages** (`/money`, `/gym`, the friends' viewer) have no log of their own, by design: the report's "Bare
   pages" table reads them from `req`'s `k` (`fin` the /money app and desk, `bank` the desk's lines), gym-bot's
-  `gymViews` / `gymPageViews` on `cron.backup`, and `share`.
+  `gymViews` / `gymPageViews` on `cron.backup`, and `share` (`op: read` the visits, `op: mark`'s `n` the marks).
 
 ## Reading
 From `relay/`. Keys come from `KEYS_FILE` or `~/.config/island-fund/keys` (`.smoke-keys` with `--test`). Times: `90m`,

@@ -51,10 +51,11 @@ export interface Env {
   HEALTH_TOKEN?: string;
   /** Comma-separated page origins allowed to connect (localhost is always allowed). */
   ALLOWED_ORIGINS: string;
-  /** The friends' routes' origins (`POST /share`, `GET /share/p/…` only; docs/sharing.md): the friends' viewer
-   *  (umeway.github.io), comma-separated (localhost is always allowed). Never ALLOWED_ORIGINS'. */
+  /** The friends' routes' origins (`POST /share`, `POST /share/mark`, `GET /share/p/…` only; docs/sharing.md): the
+   *  friends' viewer (umeway.github.io), comma-separated (localhost is always allowed). Never ALLOWED_ORIGINS'. */
   SHARE_ORIGINS?: string;
-  /** The friends' reads a Tokyo day, every share's together (share.ts; default SHARE_DAY_MAX 5,000). */
+  /** The friends' requests a Tokyo day (reads, photos and marks), every share's together (share.ts; default
+   *  SHARE_DAY_MAX 5,000). */
   SHARE_DAY_MAX?: string;
   /** The person keys (secrets). Unset = nobody gets in. */
   KEY_A?: string;
@@ -215,9 +216,10 @@ export default {
         usage: () => cfUsage(USAGE_CACHE, { now: Date.now, fetch: (u, i) => fetch(u, i), token: env.CF_ANALYTICS_TOKEN, log: (e) => log([e]) })
       });
     }
-    // the friends' routes (docs/sharing.md): their own origins, the isolate's stop for the day, then the gate
-    if (url.pathname === SHARE_READ_PATH) return shareRoute(req, env.SHARE_ORIGINS ?? '', (i) => record(env).shareRead(i), gated('share', 'share'), shareStop);
-    if (url.pathname === CAL_MARK_PATH) return shareMarkRoute(req, env.SHARE_ORIGINS ?? '', (i) => record(env).shareMark(i), gated('mark', 'mark'), shareStop);
+    // the friends' routes (docs/sharing.md): their own origins, the isolate's stop for the day, then the gate; a record
+    // call that throws (answered busy 503) logged
+    if (url.pathname === SHARE_READ_PATH) return shareRoute(req, env.SHARE_ORIGINS ?? '', friendRpc('share.read', log, (i) => record(env).shareRead(i)), gated('share', 'share'), shareStop);
+    if (url.pathname === CAL_MARK_PATH) return shareMarkRoute(req, env.SHARE_ORIGINS ?? '', friendRpc('share.mark', log, (i) => record(env).shareMark(i)), gated('mark', 'mark'), shareStop);
     if (url.pathname.startsWith('/share/p/')) return sharePicRoute(req, env.SHARE_ORIGINS ?? '', (a) => record(env).sharePic(a), gated('img', 'sharep'), shareStop);
     // (with the saved places' list's age, hours: places-pull.yml is its only reader, its-bot's dispatch its only trigger
     // that runs; -1 never pulled)
@@ -270,6 +272,19 @@ function refusal<T>(e: 'room.refused' | 'admin.refused' | 'gate.refused', why: s
   refused.set(k, c);
   return res as T;
 }
+/** A friends' route's record call (share.ts friendAnswer answers its throw busy 503): the throw logged warn `do.error`
+ *  at `where` (`share.read`, `share.mark`: its class and scrubbed message), then thrown on. */
+function friendRpc<A, R>(where: string, log: (evs: RelayEvent[]) => void, call: (a: A) => Promise<R>): (a: A) => Promise<R> {
+  return async (a) => {
+    try {
+      return await call(a);
+    } catch (e) {
+      log([{ e: 'do.error', l: 2, d: errData(where, e) }]);
+      throw e;
+    }
+  };
+}
+
 /** Tests: forget the counts (and the gate's, and the friends' stop). */
 export const resetRefused = (): void => {
   refused.clear();
