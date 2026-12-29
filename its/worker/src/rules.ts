@@ -18,7 +18,11 @@ export type Mode = 'on' | 'off';
  *  Not shown. */
 export type RunnerRecord = NonNullable<ItsStatus['runner']> & {
   okSeenAt: number | null; solveOkSeenAt: number | null; unsyncedSince: number | null; scanProgressAt?: number; solveProgressAt?: number;
+  /** Its `run_end` (its seq, when received, its detail) and whether its handoff was decided (handoffDue): only on the
+   *  report that carried it (and its retries); a later report without it (an in-job restart's) drops it. */
+  end?: RunEnd;
 };
+interface RunEnd { seq: number; at: number; detail: string | null; handedOff?: boolean }
 export type Dispatch = NonNullable<ItsStatus['dispatch']>;
 type Control = NonNullable<ItsStatus['control']>;
 
@@ -289,8 +293,11 @@ export function runnerOf(r: RunnerReport, now: number, prev: RunnerRecord | null
   const live = !!prev && now - prev.lastSeen <= LATE_AFTER_SEC * 1000;
   const progress = (t: number | null, before: number | null | undefined, at: number | undefined) =>
     (t !== null && (!same || before !== t)) || !live || at === undefined ? now : at;
+  const ended = r.events.findLast((e) => e.kind === 'run_end');
+  // (a retried report repeats the seq: the end kept as it was, its handoff decided once)
+  const end = !ended ? undefined : same?.end?.seq === ended.seq ? same.end : { seq: ended.seq, at: now, detail: ended.detail ?? null };
   return {
-    ...rest, lastSeen: now,
+    ...rest, lastSeen: now, ...(end && { end }),
     okSeenAt: r.lastOkAt === null || !same ? null : same.lastOkAt === r.lastOkAt ? same.okSeenAt : now,
     solveOkSeenAt: seenAt(r.solves.lastOkAt, same?.solves.lastOkAt, same?.solveOkSeenAt),
     unsyncedSince: r.unsynced === 0 ? null : same && same.unsynced > 0 ? same.unsyncedSince : now,
@@ -372,6 +379,18 @@ const githubRunOf = (runId: string | undefined): number | null => {
   return m ? Number(m[1]) : null;
 };
 
+/** The handoff (README "Watchdog"): the runner ended at its deadline (`run_end` time_up, its lease released) and the
+ *  bot should still run (active, the day's restarts not spent): its successor is the Worker's to dispatch, at once
+ *  (watchAt: the alarm now), once (`handedOff` marks it decided: dispatched, or a young run GitHub lists, a schedule
+ *  tick's, is the successor), within START_GRACE_SEC of the end and while nothing was heard or dispatched since it. After
+ *  it, the watchdog as ever: the dispatch on its way for START_GRACE_SEC, then an incident. Another end (a stop, a
+ *  signal, worker_lost, an error) hands off nothing: the watchdog decides, with its backoff. */
+function handoffDue(rec: ItsRecord, mode: Mode, now: number): boolean {
+  const e = rec.runner?.end;
+  return !!e && e.detail === 'time_up' && !e.handedOff && now - e.at < START_GRACE_SEC * 1000 && activeOf(rec, mode, now)
+    && !restartCapped(rec, now) && heardAt(rec) <= e.at && !(rec.dispatch && rec.dispatch.at >= e.at);
+}
+
 /** The holder's hold or `confirming` younger than HOLD_MS with no later `confirmed` / `failed` for its stay: a run with
  *  one is never cancelled (its leg may be filing, its 30 min may still be used). */
 function holdOpen(rec: ItsRecord, holder: string, now: number): boolean {
@@ -421,14 +440,16 @@ export const counted = (w: Watch): Watch => (w.counted !== false || w.since === 
  *  so the cron's longer threshold never closes the alarm's incident. A run is on its way after an accepted dispatch
  *  (開始's or the watchdog's) or a preflight that no report has followed, for START_GRACE_SEC: no dispatch then, and no
  *  incident opened (an open one stays open), unless hung (WATCH_HUNG_MS). A cancel and a dispatch share the backoff and
- *  the day's cap; the dispatch after a cancel (within WATCH_EVERY_MS) is the same recovery (`afterCancel`). */
+ *  the day's cap; the dispatch after a cancel (within WATCH_EVERY_MS) is the same recovery (`afterCancel`). A handoff
+ *  due (handoffDue): `handoff`, a dispatch, no incident. */
 export function watchOf(rec: ItsRecord, mode: Mode, now: number, quietMs = WATCH_QUIET_MS): {
-  watch: Watch | null; why: 'inactive' | 'alive' | 'starting' | 'missing'; dispatch: boolean; cancel: number | null; afterCancel: boolean; capped: boolean; crashLoop: boolean;
+  watch: Watch | null; why: 'inactive' | 'alive' | 'starting' | 'missing' | 'handoff'; dispatch: boolean; cancel: number | null; afterCancel: boolean; capped: boolean; crashLoop: boolean;
 } {
   const w = rec.watch;
   const quiet = { dispatch: false, cancel: null, afterCancel: false, capped: false, crashLoop: false };
   const close = (why: 'inactive' | 'alive') => ({ watch: w?.since != null ? { ...w, since: null, closedAt: now } : w, why, ...quiet });
   if (!activeOf(rec, mode, now)) return close('inactive');
+  if (handoffDue(rec, mode, now)) return { watch: w, why: 'handoff', ...quiet, dispatch: true };
   const lastSeen = rec.runner?.lastSeen ?? 0;
   const lease = rec.lease;
   const heard = heardAt(rec);
@@ -460,10 +481,12 @@ export function watchOf(rec: ItsRecord, mode: Mode, now: number, quietMs = WATCH
   return { watch, why: 'missing', dispatch: !onItsWay && !crashLoop && (due || afterCancel), cancel: due ? hung : null, afterCancel, capped, crashLoop };
 }
 
-/** When the alarm should look next for the watchdog (bot.ts arm): WATCH_FAST_MS after the last sign of a runner, or
+/** When the alarm should look next for the watchdog (bot.ts arm): at once while a handoff is due (handoffDue: the
+ *  alarm, not the runner's last report, asks GitHub), else WATCH_FAST_MS after the last sign of a runner, or
  *  WATCH_POLL_MS from now once that has passed; null while no runner should run. */
 export function watchAt(rec: ItsRecord, mode: Mode, now: number): number | null {
   if (!activeOf(rec, mode, now)) return null;
+  if (handoffDue(rec, mode, now)) return rec.runner!.end!.at;
   const due = heardAt(rec) + WATCH_FAST_MS;
   return due > now ? due : now + WATCH_POLL_MS;
 }
@@ -544,7 +567,7 @@ export function verdictOf(rec: ItsRecord, mode: Mode, now: number): Pick<ItsStat
 /** The runner as the page sees it (the Worker's own stamps left out). */
 function shownRunner(r: RunnerRecord | null): ItsStatus['runner'] {
   if (!r) return null;
-  const { okSeenAt: _o, solveOkSeenAt: _s, unsyncedSince: _u, scanProgressAt: _p, solveProgressAt: _q, ...shown } = r;
+  const { okSeenAt: _o, solveOkSeenAt: _s, unsyncedSince: _u, scanProgressAt: _p, solveProgressAt: _q, end: _e, ...shown } = r;
   return shown;
 }
 

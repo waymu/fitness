@@ -700,6 +700,112 @@ describe('the alarm: the push outbox and the fast watchdog, one alarm', () => {
   });
 });
 
+describe('the handoff: a run that ends at its deadline, its successor the Worker’s', () => {
+  const END_RUN = '777-1';
+  /** The holder END_RUN, reporting, then its run_end at `min` (its detail). */
+  async function ending(min: number, detail = 'time_up', seq = 50) {
+    at(min);
+    return bot.report(report({ runId: END_RUN, phase: 'stopping', events: [{ seq, kind: 'run_end', detail }] }));
+  }
+  beforeEach(async () => {
+    bot.rec.lease = null;
+    await bot.claim({ runId: END_RUN, host: 'actions' });
+    await bot.report(report({ runId: END_RUN }));
+    gh.mockClear();
+  });
+
+  it('run_end time_up: the alarm at once dispatches it, no incident, once; then on its way as 開始’s is', async () => {
+    await ending(1);
+    expect(state.alarms.at(-1)).toBe(NOW + MIN);   // at once, not WATCH_FAST_MS on
+    expect(bot.rec.lease).toBeNull();
+    at(1 + 1 / 60);
+    await bot.alarm();
+    expect([dispatches(), listed(), bot.rec.watch]).toEqual([1, UNFINISHED.length, null]);
+    expect(bot.rec.runner?.end).toMatchObject({ seq: 50, at: NOW + MIN, detail: 'time_up', handedOff: true });
+    expect(state.kv.get('beat')).toMatchObject({ runner: { end: { handedOff: true } } });
+    expect(allLogs()).toContain('its handoff dispatch=204 run=777-1 runs=none');
+    expect((await status()).verdict).toBe('starting');
+    expect('end' in ((await status()).runner ?? {})).toBe(false);   // the record's, never the page's
+    for (const m of [2.5, 5, 9]) {
+      at(m);
+      await bot.alarm();
+      await tick();
+    }
+    expect([dispatches(), bot.rec.watch]).toEqual([1, null]);
+  });
+
+  it('a retried run_end report decides nothing again; a schedule tick’s young run is the successor: none dispatched', async () => {
+    runs = [{ id: 901, status: 'in_progress', created_at: iso(NOW + 0.5 * MIN) }];
+    await ending(1);
+    await bot.alarm();
+    await ending(1.2);   // the runner's one retry: the same seq
+    await bot.alarm();
+    expect(dispatches()).toBe(0);
+    expect(bot.rec.runner?.end).toMatchObject({ at: NOW + MIN, handedOff: true });
+    expect(allLogs()).toContain('its handoff skip=github_run run=777-1 id=901 status=in_progress');
+    expect(allLogs().match(/its handoff /g)).toHaveLength(1);
+  });
+
+  it('another end (a cancel’s signal, worker_lost, an error) hands off nothing: the watchdog decides 90 s on, as a recovery', async () => {
+    for (const detail of ['signal', 'worker_lost', 'error']) {
+      vi.setSystemTime(NOW);
+      await fresh();
+      bot.rec.lease = null;
+      await bot.claim({ runId: END_RUN, host: 'actions' });
+      gh.mockClear();
+      await ending(1, detail);
+      expect(state.alarms.at(-1)).toBe(NOW + MIN + WATCH_FAST_MS);
+      await bot.alarm();
+      expect(dispatches()).toBe(0);
+      vi.setSystemTime(NOW + MIN + WATCH_FAST_MS);
+      await bot.alarm();
+      expect([dispatches(), bot.rec.watch?.n]).toEqual([1, 1]);
+    }
+    expect(allLogs()).not.toContain('its handoff');
+  });
+
+  it('an in-job restart’s run_end (error) then reports again: dropped; its own time_up later hands off', async () => {
+    await ending(1, 'error', 10);
+    at(2);
+    await bot.claim({ runId: END_RUN, host: 'actions' });
+    await bot.report(report({ runId: END_RUN }));
+    expect(bot.rec.runner?.end).toBeUndefined();
+    await ending(300, 'time_up', 60);
+    await bot.alarm();
+    expect(dispatches()).toBe(1);
+  });
+
+  it('stopped: no handoff; nor once a successor was heard', async () => {
+    await bot.run({ action: 'stop' }, 'A', 'r-test');
+    await ending(1);
+    at(1.1);
+    await bot.alarm();
+    expect(dispatches()).toBe(0);
+    vi.setSystemTime(NOW);
+    await fresh();
+    bot.rec.lease = null;
+    await bot.claim({ runId: END_RUN, host: 'actions' });
+    gh.mockClear();
+    await ending(1);
+    at(1.1);
+    await bot.claim({ runId: '901-1', host: 'actions' });   // a successor already here
+    await bot.alarm();
+    expect(dispatches()).toBe(0);
+  });
+
+  it('a refused handoff: dispatch_failed shown, and the watchdog’s recovery after (an incident, the backoff)', async () => {
+    gh.mockImplementation(async (url: string) => (url.includes('/runs?') ? runsAnswer(url) : new Response('{}', { status: 403 })));
+    await ending(1);
+    at(1.01);
+    await bot.alarm();
+    expect(allLogs()).toContain('its handoff dispatch=403 run=777-1');
+    expect((await status()).reasons).toContain('dispatch_failed');
+    at(8);
+    expect(await tick()).toBe('dispatch_403');
+    expect(bot.rec.watch).toMatchObject({ n: 1, failed: 1 });
+  });
+});
+
 describe('the push: once per incident', () => {
   let vapid: Awaited<ReturnType<typeof vapidPair>>;
   let phones: Phone[];

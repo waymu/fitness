@@ -2,8 +2,8 @@
 // alarm fired when due and the cron's tick every 5 min. GitHub is a model: a dispatch makes a run (or doesn't), runs
 // are listed per status and can be cancelled, and the runner job's concurrency group lets one job hold it at a time.
 // Each case's first dispatches make the faulty run it names, the rest normal ones; a normal run's job gets a machine
-// after a minute, preflights, claims the lease and reports every 30 s. The incumbent runner ends a minute in with
-// nothing handed off, so the watchdog alone must bring the next one. Every case keeps its promises: while the bot
+// after a minute, preflights, claims the lease and reports every 30 s. The incumbent runner ends at its deadline a
+// minute in (run_end time_up): the Worker's handoff makes the first dispatch, the watchdog the rest. Every case keeps its promises: while the bot
 // should run, no silence between two reports reaches BOUND for one fault; for a run of faults (each recovery then
 // also waits out the backoff) the watchdog never stalls: no two of its actions further apart than the backoff's cap;
 // a runner reporting at the end; never two runners reporting at once; no run with a live runner ever cancelled. A new
@@ -187,6 +187,13 @@ describe('the watchdog against GitHub’s failures (a simulation)', () => {
     expect(r.firstAction).toBeLessThanOrEqual(3 * MIN);
     expect(r.stall).toBeLessThanOrEqual(STALL_MAX);
     expect(r.dispatches).toBeLessThanOrEqual(6);
+  });
+
+  it('a clean end at the deadline, no fault: handed off at once, one dispatch, the gap only the new job’s start', async () => {
+    const r = await simulate({});
+    expect([r.broken, r.dispatches, r.cancels]).toEqual([[], 1, []]);
+    expect(r.firstAction).toBeLessThanOrEqual(MIN + STEP);   // the run_end's own minute
+    expect(r.longest).toBeLessThanOrEqual(2 * MIN);
   });
 
   it('a real wait for a machine (21 min, the account’s jobs busy: 12-16): one dispatch, waited for', async () => {

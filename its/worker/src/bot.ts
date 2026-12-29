@@ -21,7 +21,7 @@ import {
 import {
   addBookings, addEvents, addMinutes, addRestarts, restartsToday, RESTART_DAY_CAP, addOwnEvent, addSeen, claimLease, freshScans, healthOf, leaseTaken, liveSettings, runnerConfig, runnerOf, statusOf,
   counted, dayCount, heardAt, listedPlan, watchAlert, watchAt, watchOf, WATCH_FAST_MS, WATCH_QUIET_MS, type ItsRecord,
-  bookerActive, noteDispatch, sessionReply, type ItsHealthOut,
+  bookerActive, noteDispatch, sessionReply, type ItsHealthOut, type ListedRun,
 } from './rules.ts';
 import { pushRequest } from './webpush.ts';
 
@@ -249,6 +249,39 @@ export class ItsBot extends DurableObject<Env> {
     return this.status();
   }
 
+  /** The handoff (rules.ts handoffDue): the successor dispatched at once, unless GitHub lists a run on its way (a young
+   *  one: a schedule tick's is the successor). Decided once (`handedOff`); recorded as 開始's dispatch is (on its way for
+   *  START_GRACE_SEC, then the watchdog's as ever). No incident: an end at the deadline is expected. Answers the tick's
+   *  outcome code. */
+  private async handOff(runs: ListedRun[] | 'unknown' | undefined, auth: GhAuth | null, now: number): Promise<string> {
+    const r = this.rec.runner!;
+    const runner = { ...r, end: { ...r.end!, handedOff: true } };
+    const wait = runs && runs !== 'unknown' ? listedPlan(this.rec, runs, null, false, now).wait : null;
+    let out: string;
+    if (!auth) {
+      await this.save({ runner });
+      out = 'no_token';
+      console.warn(`its handoff no_token run=${r.runId}`);
+    } else if (wait) {
+      await this.save({ runner });
+      out = 'github_run';
+      console.log(`its handoff skip=github_run run=${r.runId} id=${wait.id} status=${wait.status}`);
+    } else {
+      // recorded before GitHub is asked (as 開始's): a 開始 meanwhile is `recent`
+      await this.save({ runner, dispatch: { at: now, ok: true, status: null } });
+      const dispatch = await dispatchRun(auth.token, now);
+      await this.refused(auth, [dispatch.status ?? 0]);
+      this.count('disp');
+      if (!dispatch.ok) this.count('dispFail');
+      await this.save({ dispatch, ...this.noted([{ wf: 'its-runner', st: dispatch.status ?? 0 }], auth.by, Date.now()) });
+      out = `handoff_${dispatch.status}`;
+      console.log(`its handoff dispatch=${dispatch.status} run=${r.runId} runs=${runs === 'unknown' ? 'unknown' : runs?.length ? `stale:${runs.length}` : 'none'}`);
+    }
+    this.lastWhy = '';
+    await this.arm(now, true);
+    return out;
+  }
+
   /** The watchdog (README "Watchdog"): the cron's tick (index.ts scheduled: WATCH_QUIET_MS, and the alarm re-armed if
    *  it was lost) or the alarm's (`fast`: WATCH_FAST_MS). One at a time: a second waits for the first, then decides on
    *  the record as the first left it (no double dispatch). */
@@ -285,6 +318,7 @@ export class ItsBot extends DurableObject<Env> {
       plan = watchOf(this.rec, this.mode, now, quietMs);
       if (!plan.dispatch && plan.cancel === null) console.log(`its watchdog rechecked why=${plan.why} dispatch=0${was.cancel !== null ? ' cancel=0' : ''}`);
     }
+    if (plan.why === 'handoff') return this.handOff(runs, auth, now);
     const before = this.rec.watch;
     let w = plan.watch;
     const patch: Partial<ItsRecord> = {};
