@@ -3,8 +3,7 @@
   // ‹ 前の日 · 次の日 › (every chosen day in turn), with a name 自分： ○ △ ✕ 消す for my mark that day, then everyone's
   // name under ○ / △ / ✕ / 未入力 with each count, as chips, none folded (30 fit one scroll); mine bold and outlined.
   // The marks drawn (Mark).
-  import { markAt, type CalData, type CalMark } from '#lib/contract/calendar.ts';
-  import { myMark } from '#lib/calendar/summary.ts';
+  import { markOf, type CalData, type CalMark } from '#lib/contract/calendar.ts';
   import { t } from '#lib/i18n/index.ts';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Sheet from '#lib/components/ui/Sheet.svelte';
@@ -24,8 +23,8 @@
   let { open = $bindable(), date, dates, data, me, title, onset, ongo }: Props = $props();
   const i = $derived(dates.indexOf(date));
   const KINDS = ['o', 'a', 'x', 'none'] as const;
-  const groups = $derived(KINDS.map((k) => ({ k, names: data.members.filter((m) => (markAt(data.marks[m.id] ?? {}, date) || 'none') === k) })));
-  const mine = $derived(myMark(data, me, date));
+  const groups = $derived(KINDS.map((k) => ({ k, names: data.members.filter((m) => (markOf(data, m.id, date) || 'none') === k) })));
+  const mine = $derived(markOf(data, me, date));
   const MARKS = ['o', 'a', 'x'] as const;
   /** ← → (↑ ↓) in the radio group: the next mark set, focused. */
   function arrow(e: KeyboardEvent) {

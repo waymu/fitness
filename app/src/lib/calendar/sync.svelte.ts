@@ -22,7 +22,7 @@
 //     touched in the last 3 minutes; a write's reply counts as a read. Never while a write is pending or in flight; a
 //     read older than a write's reply is dropped.
 // The same person on two phones: the last write wins per cell.
-import { CAL_CELLS_MAX, calDates, inCalRange, markAt, withCells, type CalCell, type CalData, type CalMark } from '#lib/contract/calendar.ts';
+import { CAL_CELLS_MAX, calDates, inCalRange, markAt, markOf, withCells, type CalCell, type CalData, type CalMark } from '#lib/contract/calendar.ts';
 import { isRec } from '#lib/contract/guards.ts';
 import { localKV, readJson, remove, writeJson } from '#lib/sync/storage.ts';
 import { onHidden, onReturn } from '#lib/onReturn.ts';
@@ -184,7 +184,7 @@ class Sync implements CalSync {
   }
 
   tap(date: string): void {
-    if (this.#me) this.set(date, NEXT[markAt(this.data.marks[this.#me] ?? {}, date)]);
+    if (this.#me) this.set(date, NEXT[markOf(this.data, this.#me, date)]);
   }
 
   set(date: string, v: CalMark | ''): void {

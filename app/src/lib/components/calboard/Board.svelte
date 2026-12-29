@@ -13,9 +13,9 @@
   // fish a day; the month stepped to (`stepped`) is the page's too (its colours and banner follow it).
   import '#lib/i18n/calboard.ts';
   import { tick, untrack } from 'svelte';
-  import { calDates, markAt, type CalMark } from '#lib/contract/calendar.ts';
+  import { calDates, markOf, type CalMark } from '#lib/contract/calendar.ts';
   import { shownMonth } from '#lib/calendar/grid.ts';
-  import { NAMED_MAX, bestDates, dayName, dayTally, daysMarked, markWord, myMark, shortNames, type DayTally } from '#lib/calendar/summary.ts';
+  import { NAMED_MAX, bestDates, dayName, dayTally, daysMarked, markWord, shortNames, type DayTally } from '#lib/calendar/summary.ts';
   import type { CalSync } from '#lib/calendar/sync.svelte.ts';
   import { t } from '#lib/i18n/index.ts';
   import { dayKey, minuteNow } from '#lib/time/clock.ts';
@@ -41,7 +41,7 @@
   const cue = $derived({ prev: [...best].some((d) => d.slice(0, 7) < month), next: [...best].some((d) => d.slice(0, 7) > month) });
   /** A few members: each one's line in a cell (their short names); more: the ○ count. */
   const short = $derived(data.members.length <= NAMED_MAX ? shortNames(data.members) : null);
-  const peopleOn = (d: string) => (short ? data.members.map((m, i) => ({ name: short[i], v: markAt(data.marks[m.id] ?? {}, d) })) : null);
+  const peopleOn = (d: string) => (short ? data.members.map((m, i) => ({ name: short[i], v: markOf(data, m.id, d) })) : null);
   const marked = $derived(daysMarked(data.marks[sync.me ?? '']));
 
   let picking = $state(false);
@@ -53,7 +53,7 @@
   function labelOf(d: string, mine: CalMark | '', n: DayTally) {
     const date = dayName(d, today);
     if (input) return t('calboard.day.input', { date, mark: markWord(mine) });
-    const each = () => data.members.map((m) => t('calboard.person', { name: m.name, mark: markWord(markAt(data.marks[m.id] ?? {}, d)) })).join(t('calboard.sep'));
+    const each = () => data.members.map((m) => t('calboard.person', { name: m.name, mark: markWord(markOf(data, m.id, d)) })).join(t('calboard.sep'));
     const counts = n.none === data.members.length ? t('calboard.nobody') : short ? each() : t('calboard.counts', { ...n });
     return t('calboard.day.results', { date, counts }) + (best.has(d) ? t('calboard.bestSay') : '');
   }
@@ -104,7 +104,7 @@
   <MonthGrid {month} row={short?.length === NAMED_MAX ? 66 : 58} key={!input && (best.size || !short) ? keyLine : null}>
     {#snippet cell(d)}
       {@const n = dayTally(data, d)}
-      {@const mine = myMark(data, sync.me, d)}
+      {@const mine = markOf(data, sync.me, d)}
       <DayCell date={d} {today} mode={input ? 'input' : 'results'} tally={n} {mine} people={peopleOn(d)} best={best.has(d)} fish={fish?.fishSrc(d, true) ?? null} label={labelOf(d, mine, n)} onclick={() => (input ? sync.tap(d) : openDay(d))} />
     {/snippet}
   </MonthGrid>

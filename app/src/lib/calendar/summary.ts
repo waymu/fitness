@@ -1,7 +1,7 @@
 // The calendar's tallies (docs/calendar.md "The board"): a day's ○ · △ · ✕ · 未入力, its tint, ◎; the best days
 // (候補日, ringed on the grid); a few members' short names (a cell's lines); a day's name and a month's holidays as the
 // boards say them. Pure (the shown language's words).
-import { calDates, markAt, type CalData, type CalMark, type CalMember, type CalRow } from '#lib/contract/calendar.ts';
+import { calDates, markOf, type CalData, type CalMark, type CalMember, type CalRow } from '#lib/contract/calendar.ts';
 import { i18n, t } from '#lib/i18n/index.ts';
 import { formatDate, md } from '#lib/i18n/format.ts';
 import { pick } from '#lib/i18n/pair.ts';
@@ -13,7 +13,7 @@ export interface DayTally { o: number; a: number; x: number; none: number }
 export function dayTally(data: CalData, date: string): DayTally {
   const n: DayTally = { o: 0, a: 0, x: 0, none: 0 };
   for (const { id } of data.members) {
-    const v = markAt(data.marks[id] ?? {}, date);
+    const v = markOf(data, id, date);
     if (v) n[v]++;
     else n.none++;
   }
@@ -71,8 +71,6 @@ export const rowMarked = (row: CalRow | undefined): boolean => daysMarked(row) >
 /** A mark's word as the boards say it (未入力 none): a cell's label, the key. */
 export const markWord = (v: CalMark | ''): string => t(v ? `calboard.mark.${v}` : 'calboard.mark.none');
 
-/** A member's mark on a day ('' none). */
-export const myMark = (data: CalData, id: string | null, date: string): CalMark | '' => (id ? markAt(data.marks[id] ?? {}, date) : '');
 
 /** `1月11日（月）成人の日` / `Mon, Jan 11 · Coming of Age Day` (formatDate's, in the shown language); （今日） when it's
  *  `today` (a cell's spoken name). */

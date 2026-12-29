@@ -123,7 +123,7 @@ seed is fixed, `?seed=` another), a context per test, no service workers, silent
   tab that's behind waits on its work, never on bringToFront.
 - **A phone's own context** (`browser.newContext` / `newPage`) closes with its test (fixtures.ts), as Playwright closes
   only the `context` fixture's: one left open ran its island on behind every later test of the worker, traced too, till
-  a failure restarted it (the flake hunt's 2-of-2 timeouts, 12-17..24: camp.spec behind calendar.spec's four phones).
+  a failure restarted it.
 
 ## Test mode
 `?demo`: made-up rows (`store/demo/`), the hooks; only in the dev server or with `localStorage['e2e.testMode'] = '1'`.
