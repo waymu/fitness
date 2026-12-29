@@ -15,10 +15,15 @@ cells a write, last writer wins).
 with 空き予定's board). Results are home, input a task:
 名前を選んで入力 (a pick enters), or name ▾ and one slot, 入力する / 入力を変更 → 完了 (sends now, 「n日を入力しました」;
 other exits lose nothing). The month: 58 px rows, in view at 375×667; a line under its name only offline or failed.
-A cell: its day (today ringed) and the ○ count or ◎, tinted (results; no ○ a soft 0, nobody blank; past days faint),
-or my mark (`Mark.svelte`). Under it: holidays, then the hint and この月をまとめて's chips (input, `BulkFill`) or 候補日 (from
-today; all once past) and 入力状況 (results). Input taps cycle ○ → △ → ✕ → blank; results taps open `DayDetail`; the
-app's link row hides while marking; `FullTitle` shows a cut title whole. The sheet: a save landing after its form was
+A results cell: its day (today ringed), tinted by the ○ share, and with ≤ 3 names a 13 px line each (the mark, then the
+name's first two characters, longer only to tell two apart: `summary.ts` `shortNames`; 未入力 a soft dash; rows 66),
+else the ○ count or ◎ (no ○ a soft 0, nobody blank); past days faint. 候補日 (`bestDates`: from today, all once past;
+the most ○, then △, every tie) are ringed gold, their day on a gold pill, a gold dot on the month arrow toward one in
+another month; no list. An input cell: my mark (`Mark.svelte`). Under the month: results, the key (候補日, and with
+counts 数字は○の人数) and holidays; input, holidays, the hint and この月をまとめて's chips (`BulkFill`). Who has answered:
+入力済み / 未入力 on each row of the name picker (no count on the board). Input taps cycle ○ → △ → ✕ → blank; results
+taps open `DayDetail` (everyone's full names); the app's link row hides while marking; `FullTitle` shows a cut title
+whole. The sheet: a save landing after its form was
 left moves nothing; a calendar found deleted (opening, saving, a write) leaves the list and this phone (its kept name
 and unsent marks).
 

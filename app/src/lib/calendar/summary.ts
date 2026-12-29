@@ -1,6 +1,6 @@
 // The calendar's tallies (docs/calendar.md "The board"): a day's ○ · △ · ✕ · 未入力, its tint, ◎; the best days
-// (候補日); who has answered; a day's name and a month's holidays as the boards say them. Pure (the shown language's
-// words).
+// (候補日, ringed on the grid); a few members' short names (a cell's lines); a day's name and a month's holidays as the
+// boards say them. Pure (the shown language's words).
 import { calDates, markAt, type CalData, type CalMark, type CalMember, type CalRow } from '#lib/contract/calendar.ts';
 import { i18n, t } from '#lib/i18n/index.ts';
 import { formatDate, md } from '#lib/i18n/format.ts';
@@ -29,32 +29,44 @@ export function tintOf(t: DayTally): 0 | 1 | 2 | 3 {
   return s >= 1 ? 3 : s >= 0.75 ? 2 : s >= 0.5 ? 1 : 0;
 }
 
-export interface BestDay extends DayTally { date: string }
-
-/** 候補日: the days from `today` on across every month (all of them once every one is past), most ○ first, then most △,
- *  then the earliest; a day nobody answered ○ or △ is none. */
-export function bestDays(data: CalData, dates: readonly string[], today: string, n = 5): BestDay[] {
+/** 候補日: the days from `today` on (every day once all are past) with the most ○, then the most △, all of them that
+ *  tie; none when nobody answered ○ or △ on any of them. */
+export function bestDates(data: CalData, dates: readonly string[], today: string): Set<string> {
   // (a calendar whose days are all past: every day, so its results still say which was best)
   const from = dates.some((d) => d >= today) ? today : '';
-  return dates
-    .filter((d) => d >= from)
-    .map((date) => ({ date, ...dayTally(data, date) }))
-    .filter((d) => d.o + d.a > 0)
-    .sort((p, q) => q.o - p.o || q.a - p.a || (p.date < q.date ? -1 : 1))
-    .slice(0, n);
+  let top = { o: 0, a: 0 }, out: string[] = [];
+  for (const d of dates) {
+    if (d < from) continue;
+    const { o, a } = dayTally(data, d);
+    if (o + a === 0 || o < top.o || (o === top.o && a < top.a)) continue;
+    if (o > top.o || a > top.a) ((top = { o, a }), (out = []));
+    out.push(d);
+  }
+  return new Set(out);
+}
+
+/** The most members whose names a cell lists, each with their mark (more: the ○ count). */
+export const NAMED_MAX = 3;
+
+/** Each member's short name for a cell's line: the name's first two characters, longer till no two alike (the whole
+ *  name at most). */
+export function shortNames(members: readonly CalMember[]): string[] {
+  const chars = members.map((m) => [...m.name]);
+  const n = chars.map(() => 2);
+  for (let changed = true; changed; ) {
+    changed = false;
+    const cut = chars.map((c, i) => c.slice(0, n[i]).join(''));
+    chars.forEach((c, i) => {
+      if (n[i] < c.length && cut.some((o, j) => j !== i && o === cut[i])) ((n[i] += 1), (changed = true));
+    });
+  }
+  return chars.map((c, i) => c.slice(0, n[i]).join(''));
 }
 
 /** How many days a member has marked (完了's 「n日 入力しました」). */
 export const daysMarked = (row: CalRow | undefined): number => Object.values(row ?? {}).join('').replace(/[^oax]/g, '').length;
 /** A member has marked a day at least. */
 export const rowMarked = (row: CalRow | undefined): boolean => daysMarked(row) > 0;
-
-/** The members who have marked a day at least, and those who haven't, each in the calendar's order. */
-export function answered(data: CalData): { done: CalMember[]; todo: CalMember[] } {
-  const done: CalMember[] = [], todo: CalMember[] = [];
-  for (const m of data.members) (rowMarked(data.marks[m.id]) ? done : todo).push(m);
-  return { done, todo };
-}
 
 /** A member's mark on a day ('' none). */
 export const myMark = (data: CalData, id: string | null, date: string): CalMark | '' => (id ? markAt(data.marks[id] ?? {}, date) : '');

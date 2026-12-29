@@ -4,28 +4,28 @@
   // task entered from the who row (入力する / 入力を変更, or a name picked) and left by 完了 in the same place, which
   // sends what's waiting and says 「n日を入力しました」 (or, offline, that they go once back online) in a quiet snackbar;
   // left any other way nothing is lost (the saving's own); 完了, the focus stays on the slot. Top to bottom: the who row,
-  // the month stepper (its one status line), the month (MonthGrid), its holidays (the one cue for them beside the
-  // colour), then input: the hint (till my first mark) and この月をまとめて (BulkFill); results: 候補日 and 入力状況's
-  // one row. A day tapped: input, my mark cycles; results, its detail. No column per person anywhere: counts, the
-  // detail's chips, the searchable picker.
+  // the month stepper (its one status line; results, a gold dot toward a 候補日 in another month), the month
+  // (MonthGrid), then results: the key (候補日's gold ring, and with counts 数字は○の人数), its holidays (the one cue for
+  // them beside the colour); input: the holidays, the hint (till my first mark) and この月をまとめて (BulkFill). A cell's
+  // results: up to NAMED_MAX members, a line each (their mark and short name); more, the ○ count. The 候補日 (summary.ts
+  // bestDates) ringed on the grid, no list. A day tapped: input, my mark cycles; results, its detail (everyone's names).
+  // Who has answered: the picker's rows.
   import '#lib/i18n/calboard.ts';
   import { tick, untrack } from 'svelte';
-  import { calDates, type CalMark } from '#lib/contract/calendar.ts';
+  import { calDates, markAt, type CalMark } from '#lib/contract/calendar.ts';
   import { shownMonth } from '#lib/calendar/grid.ts';
-  import { bestDays, dayName, dayTally, daysMarked, monthHolidays, myMark, type DayTally } from '#lib/calendar/summary.ts';
+  import { NAMED_MAX, bestDates, dayName, dayTally, daysMarked, monthHolidays, myMark, shortNames, type DayTally } from '#lib/calendar/summary.ts';
   import type { CalSync } from '#lib/calendar/sync.svelte.ts';
   import { t } from '#lib/i18n/index.ts';
   import { monthLabel } from '#lib/i18n/month.ts';
   import { dayKey, minuteNow } from '#lib/time/clock.ts';
   import { toasts } from '#lib/ui-state/toast.svelte.ts';
-  import BestDays from './BestDays.svelte';
   import BulkFill from './BulkFill.svelte';
   import DayCell from './DayCell.svelte';
   import DayDetail from './DayDetail.svelte';
   import MonthGrid from './MonthGrid.svelte';
   import MonthStepper from './MonthStepper.svelte';
   import NamePick from './NamePick.svelte';
-  import Progress from './Progress.svelte';
   import SaveStatus from './SaveStatus.svelte';
   import WhoRow from './WhoRow.svelte';
   import Phrases from '#lib/components/ui/Phrases.svelte';
@@ -39,7 +39,11 @@
   const name = $derived(data.members.find((m) => m.id === sync.me)?.name ?? null);
   const input = $derived(sync.mode === 'input' && !!sync.me);
   const holidays = $derived(monthHolidays(month));
-  const best = $derived(input ? [] : bestDays(data, dates, today));
+  const best = $derived(input ? new Set<string>() : bestDates(data, dates, today));
+  const cue = $derived({ prev: [...best].some((d) => d.slice(0, 7) < month), next: [...best].some((d) => d.slice(0, 7) > month) });
+  /** A few members: each one's line in a cell (their short names); more: the ○ count. */
+  const short = $derived(data.members.length <= NAMED_MAX ? shortNames(data.members) : null);
+  const peopleOn = (d: string) => (short ? data.members.map((m, i) => ({ name: short[i], v: markAt(data.marks[m.id] ?? {}, d) })) : null);
   const marked = $derived(daysMarked(data.marks[sync.me ?? '']));
 
   let picking = $state(false);
@@ -52,7 +56,9 @@
   function labelOf(d: string, mine: CalMark | '', n: DayTally) {
     const date = dayName(d, today);
     if (input) return t('calboard.day.input', { date, mark: word(mine) });
-    return t('calboard.day.results', { date, counts: n.none === data.members.length ? t('calboard.nobody') : t('calboard.counts', { ...n }) });
+    const each = () => data.members.map((m) => t('calboard.person', { name: m.name, mark: word(markAt(data.marks[m.id] ?? {}, d)) })).join(t('calboard.sep'));
+    const counts = n.none === data.members.length ? t('calboard.nobody') : short ? each() : t('calboard.counts', { ...n });
+    return t('calboard.day.results', { date, counts }) + (best.has(d) ? t('calboard.bestSay') : '');
   }
 
   /** The focus on `sel` once drawn (the button tapped may be gone: never lost to the page). */
@@ -97,23 +103,22 @@
 
 <div class="board" data-cal-board data-mode={sync.mode} bind:this={el}>
   <WhoRow {name} {input} marked={marked > 0} onpick={() => (picking = true)} onedit={edit} ondone={done} />
-  <MonthStepper months={data.months} {month} label={monthLabel(month, { long: true })} onstep={(m) => (stepped = m)}><SaveStatus {sync} /></MonthStepper>
-  <MonthGrid {month}>
+  <MonthStepper months={data.months} {month} label={monthLabel(month, { long: true })} {cue} onstep={(m) => (stepped = m)}><SaveStatus {sync} /></MonthStepper>
+  <MonthGrid {month} row={short?.length === NAMED_MAX ? 66 : 58}>
     {#snippet cell(d)}
       {@const n = dayTally(data, d)}
       {@const mine = myMark(data, sync.me, d)}
-      <DayCell date={d} {today} mode={input ? 'input' : 'results'} tally={n} {mine} label={labelOf(d, mine, n)} onclick={() => (input ? sync.tap(d) : openDay(d))} />
+      <DayCell date={d} {today} mode={input ? 'input' : 'results'} tally={n} {mine} people={peopleOn(d)} best={best.has(d)} label={labelOf(d, mine, n)} onclick={() => (input ? sync.tap(d) : openDay(d))} />
     {/snippet}
   </MonthGrid>
-  {#if holidays}<p class="hol" data-cal-holidays><Phrases text={t('calboard.holidays', { list: holidays })} /></p>{/if}
-  {#if input}
-    <BulkFill {sync} {month} hint={!marked} />
-  {:else}
-    <div class="below">
-      <BestDays days={best} onopen={openDay} />
-      <Progress {data} />
-    </div>
+  {#if !input && (best.size || !short)}
+    <p class="key" data-cal-key>
+      {#if best.size}<span data-key="best"><i class="sw" aria-hidden="true"></i>{t('calboard.best')}</span>{/if}
+      {#if !short}<span data-key="count">{t('calboard.caption')}</span>{/if}
+    </p>
   {/if}
+  {#if holidays}<p class="hol" data-cal-holidays><Phrases text={t('calboard.holidays', { list: holidays })} /></p>{/if}
+  {#if input}<BulkFill {sync} {month} hint={!marked} />{/if}
 </div>
 
 <NamePick bind:open={picking} {data} me={sync.me} onpick={pickName} />
@@ -121,6 +126,9 @@
 
 <style>
   .board { display: flex; flex-direction: column; }
+  .key { margin: 10px 0 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 16px; font: 700 var(--fs-s)/1.3 var(--font-ui); color: var(--text-soft); }
+  .key > span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 16px; height: 16px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 2.5px var(--c-yuzu-lip); }
+  .key + .hol { margin-top: 4px; }
   .hol { margin: 10px 0 0; font: 600 var(--fs-s)/1.4 var(--font-ui); color: var(--text-soft); text-align: center; }
-  .below { display: grid; gap: 20px; margin-top: 18px; }
 </style>

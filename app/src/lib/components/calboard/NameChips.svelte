@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Names as chips (the day detail's groups, 入力状況's 未入力): a wrap of 32 px pills, none folded, the viewer's own
+  // Names as chips (the day detail's groups): a wrap of 32 px pills, none folded, the viewer's own
   // (`me`) bold and outlined. Not buttons: nothing to tap.
   import type { CalMember } from '#lib/contract/calendar.ts';
 

@@ -2,12 +2,14 @@
   // 名前を選ぶ (docs/calendar.md "The viewer"): a paper sheet of the names we set, nothing to type in but a search, so a
   // friend only ever picks one of ours (a pick: input). With a name kept, first 名前を外す (a shared phone; closing the
   // sheet is "just looking"); a search (16 px) past 8 names, matched after NFKC and case-folding (calNameKey); 52 px
-  // rows, ✓ on the pick. The list scrolls inside.
+  // rows, each saying whether that name has answered (入力済み leaf, 未入力 soft: the board's one word on who has), ✓ on
+  // the pick. The list scrolls inside.
   // Searching (the keyboard up, or a search typed), 名前を外す steps aside for more rows; with the keyboard up the search
   // and the list fit the part above it (--kb-h) and are kept there as one (data-kb-scroll). (Never on the field's blur:
   // a tap on a name blurs it first, and the rows mustn't move under the finger.) A pick closes it (navNoDraft: the
   // search is no draft).
   import { calNameKey, type CalData } from '#lib/contract/calendar.ts';
+  import { rowMarked } from '#lib/calendar/summary.ts';
   import { t } from '#lib/i18n/index.ts';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Sheet from '#lib/components/ui/Sheet.svelte';
@@ -39,8 +41,9 @@
     {/if}
     <ul class="list">
       {#each hits as m (m.id)}
+        {@const done = rowMarked(data.marks[m.id])}
         <li><button type="button" class="row" aria-pressed={me === m.id} data-cal-name={m.id} data-sfx="tick" onclick={() => pick(m.id)}>
-          <span class="nm">{m.name}</span><span class="ck">{#if me === m.id}<Icon name="check" size={20} />{/if}</span>
+          <span class="nm">{m.name}</span><span class="st" class:done data-cal-answered={done ? 'yes' : 'no'}>{t(done ? 'calboard.pick.done' : 'calboard.none')}</span><span class="ck">{#if me === m.id}<Icon name="check" size={20} />{/if}</span>
         </button></li>
       {:else}
         <li class="none">{t('calboard.pick.noHit')}</li>
@@ -58,6 +61,8 @@
   .row:active { background: var(--hl); }
   .view { border-radius: var(--r-row); box-shadow: var(--sh-lip-s); color: var(--text-soft); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st { flex: none; font: 600 var(--fs-s)/1 var(--font-ui); color: var(--text-soft); }
+  .st.done { font-weight: 700; color: var(--leaf-text); }
   .ck { flex: none; width: 20px; display: flex; color: var(--leaf-text); }
   .search { position: sticky; top: 64px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--r-row); background: var(--card); box-shadow: inset 0 0 0 2px var(--edge); color: var(--text-soft); }
   .search input { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding: 12px 0; font-size: var(--fs-input); color: var(--text); outline: none; }

@@ -1,26 +1,35 @@
 <script lang="ts">
   // A day on the board (docs/calendar.md "The board"): a button, its day number top-left (土 sky, 日・祝 coral, today
-  // ringed), and one thing in the middle. Results: the ○ count (◎ when everyone answered ○; a soft 0 when some
-  // answered and none can; blank when nobody answered), the cell tinted in three steps of the ○ share. Input: my mark
-  // drawn (Mark: ○ leaf, △ gold, ✕ soft ink; the shape, not the colour, tells them apart), the cell tinted by it. Two
-  // sizes a cell: 13 and 20–22. A past day a faint flat cell (no tint), its count drawn soft, still markable.
+  // ringed), and the day's answers. Results: with a few members (`people`, NAMED_MAX at most), a line each under the
+  // number, their mark then their short name (未入力 a soft dash), in the members' order, so a week reads across a line;
+  // with more, the ○ count in the middle (◎ when everyone answered ○; a soft 0 when some answered and none can; blank
+  // when nobody answered). Either way the cell tinted in three steps of the ○ share, and a 候補日 (`best`) ringed in
+  // gold, its number on a gold pill. Input: my mark drawn (Mark: ○ leaf, △ gold, ✕ soft ink; the shape, not the colour,
+  // tells them apart), the cell tinted by it. A past day a faint flat cell (no tint), its answers drawn soft, still
+  // markable.
   import type { CalMark } from '#lib/contract/calendar.ts';
   import { dayTone } from '#lib/calendar/grid.ts';
   import { allIn, tintOf, type DayTally } from '#lib/calendar/summary.ts';
   import Mark from './Mark.svelte';
 
-  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; label: string; onclick: () => void }
-  let { date, today, mode, tally, mine, label, onclick }: Props = $props();
+  interface Person { name: string; v: CalMark | '' }
+  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; people: readonly Person[] | null; best: boolean; label: string; onclick: () => void }
+  let { date, today, mode, tally, mine, people, best, label, onclick }: Props = $props();
   const past = $derived(date < today);
   const answered = $derived(tally.o + tally.a + tally.x > 0);
   const tint = $derived(mode === 'results' && !past && tally.o ? tintOf(tally) : 0);
+  const named = $derived(mode === 'results' && !!people);
 </script>
 
-<button type="button" class={['day', dayTone(date)]} class:past data-day={date} data-tint={tint || undefined}
+<button type="button" class={['day', dayTone(date)]} class:past class:named data-day={date} data-tint={tint || undefined} data-best={(mode === 'results' && best) || undefined}
   data-mine={mode === 'input' ? mine || 'none' : undefined} aria-label={label} data-sfx="tick" {onclick}>
   <span class="n" class:today={date === today}>{Number(date.slice(8))}</span>
   {#if mode === 'results'}
-    {#if answered}<b class="big" class:zero={!tally.o} data-count>{allIn(tally) ? '◎' : tally.o}</b>{/if}
+    {#if people}
+      <span class="ppl" aria-hidden="true">
+        {#each people as p, i (i)}<span class="p" data-v={p.v || 'none'}><span class="pm">{#if p.v}<Mark v={p.v} />{:else}<i></i>{/if}</span><span class="pn">{p.name}</span></span>{/each}
+      </span>
+    {:else if answered}<b class="big" class:zero={!tally.o} data-count>{allIn(tally) ? '◎' : tally.o}</b>{/if}
   {:else if mine}
     <span class="mark"><Mark v={mine} /></span>
   {/if}
@@ -40,12 +49,15 @@
   .day[data-mine='a'] { background: color-mix(in srgb, var(--c-yuzu) 22%, var(--card)); }
   /* (a past day a faint flat cell: no fill, a light edge, so the grid stays a grid and no tint is mistaken) */
   .day.past { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-edge) 14%, transparent); }
+  /* (候補日: a gold ring round the cell and its number on a gold pill, apart from today's thin ring and the tint) */
+  .day[data-best] { box-shadow: inset 0 0 0 2.5px var(--c-yuzu-lip); }
   .n { position: absolute; top: 4px; left: 4px; min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box; border-radius: 10px;
     display: grid; place-items: center; font: 600 var(--fs-s)/1 var(--font-num); color: var(--text-soft); }
   .sat .n { color: var(--sky-text); }
   .red .n { color: var(--coral-text); }
   .n.today { box-shadow: inset 0 0 0 1.5px currentColor; }
   .past .n { color: var(--text-soft); }
+  [data-best] .n { background: var(--c-yuzu); color: var(--c-ink); font-weight: 700; }
   .big { font: 700 20px/1 var(--font-num); }
   /* (answered and none can: a soft 0, apart from a day nobody answered, blank; a past day's count soft) */
   .big.zero, .past .big { color: var(--text-soft); }
@@ -54,5 +66,17 @@
   [data-mine='o'] .mark { color: var(--leaf-text); }
   [data-mine='a'] .mark { color: var(--gold-text); }
   [data-mine='x'] .mark { color: var(--text-soft); }
+  /* (a few members: a 13 px line each under the number, the mark first so the marks line up; a name cut, never the mark) */
+  .named { padding: 24px 2px 0 4px; align-items: flex-start; justify-content: flex-start; }
+  .ppl { display: grid; width: 100%; min-width: 0; }
+  .p { display: flex; align-items: center; gap: 2px; min-width: 0; height: 13px; font: 700 var(--fs-s)/1 var(--font-ui); }
+  .pm { flex: none; width: 13px; display: grid; place-items: center; font-size: var(--fs-s); }
+  .pm i { width: 8px; height: 2px; border-radius: 1px; background: currentColor; opacity: .45; }
+  .pn { min-width: 0; overflow: hidden; white-space: nowrap; }
+  [data-v='o'] .pm { color: var(--leaf-text); }
+  [data-v='a'] .pm { color: var(--gold-text); }
+  [data-v='x'] .pm, [data-v='none'] { color: var(--text-soft); }
+  [data-v='none'] .pn { font-weight: 600; }
+  .past .p { opacity: .6; }
   .day:active { background: var(--hl); }
 </style>
