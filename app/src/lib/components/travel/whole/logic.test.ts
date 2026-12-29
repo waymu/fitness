@@ -9,7 +9,7 @@ import { okinawa } from '#lib/travel/trips/okinawa.ts';
 import { nz } from '#lib/travel/trips/nz.ts';
 import { seattle } from '#lib/travel/trips/seattle.ts';
 import type { Trip } from '#lib/travel/types.ts';
-import { boundsOf, candidatesData, candidatesOf, fade, farFrom, findStop, focusOf, inView, legsData, mapDays, nameOf, pathOf, stopsData } from './logic.ts';
+import { boundsOf, candidatesData, candidatesOf, fade, farFrom, findStop, focusOf, inView, legsData, mapDays, nameOf, pathOf, stopsData, tagAnchor } from './logic.ts';
 import { NOOK } from '../../map/theme.ts';
 import { CAND_LAYER, OVER_LABELS, STOP_LAYER, TAG_LAYER, WSRC, wholeStyle } from './style.ts';
 import { itinerary } from '#lib/travel/itinerary.ts';
@@ -34,9 +34,13 @@ describe('the days the map draws', () => {
     expect(mapDays(days).map((d) => d.i)).toEqual([1, 2]);
     expect(mapDays(daysOf(nz)).length).toBe(nz.days.filter((d) => nz.places.some((p) => p.day === d.n)).length);
   });
-  it('a trip without places (Seattle): no day, so 日程 has no map pane', () => {
-    expect(mapDays(daysOf(seattle))).toEqual([]);
-    expect(mapDays(itinerary(seattle, 'ja').days)).toEqual([]);
+  it('Seattle: every day drawn but day 3 (nothing public to pin), a day of bullets alone too (its places, no legs), and focused as itself', () => {
+    const drawn = seattle.days.map((d) => d.n).filter((n) => n !== 3);
+    expect(mapDays(daysOf(seattle)).map((d) => d.i)).toEqual(drawn);
+    expect(mapDays(itinerary(seattle, 'ja').days).map((d) => d.i)).toEqual(drawn);
+    expect(focusOf(itinerary(seattle, 'ja').days, 16, null)).toBe(16);
+    expect(focusOf(itinerary(seattle, 'ja').days, 3, null)).toBeNull();
+    expect(daysOf(seattle)[15].legs).toEqual([]);
   });
 });
 
@@ -129,6 +133,20 @@ describe('the ringed stop', () => {
     expect(nameOf({ ja: 'ビー', en: 'B' }, 'en')).toBe('B');
     expect(nameOf({ en: 'B' }, 'ja')).toBe('B');
     expect(nameOf('A', 'en')).toBe('A');
+  });
+});
+
+describe('the ringed stop’s tag kept inside the map', () => {
+  it('centred over a stop clear of the edges', () => expect(tagAnchor(200, 393, 'Kerry Park')).toBe('bottom'));
+  it('by an edge: anchored at its inner end (Seattle’s Kerry Park fitted 20 px in)', () => {
+    expect(tagAnchor(20, 393, 'Kerry Park')).toBe('bottom-left');
+    expect(tagAnchor(380, 393, 'Kerry Park')).toBe('bottom-right');
+  });
+  it('a short name stays centred nearer the edge; Japanese counts an em a character, wrapped at 12', () => {
+    expect(tagAnchor(30, 393, 'AKL')).toBe('bottom');
+    expect(tagAnchor(30, 393, 'ニューリン')).toBe('bottom-left');
+    expect(tagAnchor(85, 393, 'ワイトモ鍾乳洞とその周辺の散策コースなど')).toBe('bottom');
+    expect(tagAnchor(75, 393, 'ワイトモ鍾乳洞とその周辺の散策コースなど')).toBe('bottom-left');
   });
 });
 

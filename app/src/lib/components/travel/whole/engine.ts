@@ -12,8 +12,8 @@ import { FONT, fontFaces } from '../../map/fonts.ts';
 import { fitBox, fromUser, locDot, makeMap, removeMap, revealAbove, setData, settledOf, styleLife, tapRouter, watchMode, type EngineMode } from '../../map/gl.ts';
 import { placesLayer, tagOf, type MapPlace, type SavedState } from '../../map/places/layer.ts';
 import type { Fix } from '../../map/types.ts';
-import { boundsOf, candidatesData, findStop, inView, legsData, nameOf, stopsData } from './logic.ts';
-import { CAND_LAYER, OVER_LABELS, STOP_LAYER, WSRC, wholeStyle } from './style.ts';
+import { boundsOf, candidatesData, findStop, inView, legsData, nameOf, stopsData, tagAnchor, type TagAnchor } from './logic.ts';
+import { CAND_LAYER, OVER_LABELS, STOP_LAYER, TAG_LAYER, WSRC, wholeStyle } from './style.ts';
 import type { Locale } from '#lib/i18n/index.ts';
 import type { Place } from '#lib/travel/types.ts';
 import type { MapDay } from './types.ts';
@@ -102,6 +102,7 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
       const stops = stopsData(i.days, i.focus, i.selected, (s) => tagOf(nameOf(s.name, i.locale)));
       setData(map, WSRC.stops, stops);
       counts = { ...counts, stops: stops.features.length };
+      placeTag();
     }
     if (!was || i.cands !== was.cands || i.cand !== was.cand) setData(map, WSRC.cands, candidatesData(i.cands, i.cand));
   }
@@ -135,9 +136,19 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
     if (fix && fly) ((fitted = null), (fitEnds = 0), map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), duration: 600 }));
   }
 
+  /** The ringed stop's tag kept inside the map's width (logic.ts tagAnchor): set as the ring changes and after each move. */
+  let anchored: TagAnchor | null = null;
+  function placeTag(): void {
+    const s = loaded && cur.selected ? findStop(cur.days, cur.selected) : null;
+    if (!s) return;
+    const a = tagAnchor(map.project([s.stop.lng, s.stop.lat]).x, map.getContainer().clientWidth, tagOf(nameOf(s.stop.name, cur.locale)));
+    if (a !== anchored) ((anchored = a), map.setLayoutProperty(TAG_LAYER, 'text-anchor', a));
+  }
+
   // drawn as the style comes in (and again after iOS takes the WebGL context back and restores it: the view kept)
   styleLife(map, (first) => {
     loaded = true;
+    anchored = null;
     relabel(cur);
     data(cur, null);
     if (first || pendingFit) fit(false);
@@ -154,6 +165,7 @@ export function createWholeEngine(el: HTMLElement, input: WholeInput, on: On): W
   map.on('resize', () => {
     if (fitted && loaded && active) ((fitted = null), fit(false));
   });
+  map.on('moveend', placeTag);
   // (the chosen one's name in the basemap's font; the squares from z9: the short pane fits a day's ~13 km just under z10)
   const saved = placesLayer(map, { before: OVER_LABELS, font: [FONT], minzoom: SQUARES_Z, onplace: on.place });
   let savedAt: WholeInput['saved'] | null = null;

@@ -5,7 +5,7 @@
 // on one list under it (a day's heading only its date and weekday, held at the top of the list; one row shape a line,
 // no leg minutes or km; a line's details on a tap; the line we're heading to lit by the trip's clock, the list opened on
 // it; where it was left when back from another page), 準備's cards (and Okinawa's campsites: the filter, a site's card),
-// reopening into the trip on now, ‹ back and ✕, the pill offline; Seattle's hikes (no map box at all; トレイル's trail
+// reopening into the trip on now, ‹ back and ✕, the pill offline; Seattle's hikes (its map too; トレイル's trail
 // in the app). The map and the list together (a line ↔ its pin): travel-map.spec. The logic tier: the photos may come
 // late, nothing waits on them. Pictures (SHOTS=<dir>) of each screen.
 import { PINNED_DATE, expect, test, type Page } from './fixtures.ts';
@@ -192,14 +192,14 @@ test('Okinawa (over): 日程 準備 持ち物; the map over every day, the list 
   await expect(sheet(page).locator('[data-pane="prep"]')).toBeVisible();
 });
 
-test('Seattle (over, English only): 日程 持ち物, the list alone at full height (no map box); a colour a day; a hike day’s heading opens its figures, photo, level, facts and its trail pushed on a tap', async ({ page }) => {
+test('Seattle (over, English only): 日程 持ち物, its map over the list as every trip’s; a colour a day; a hike day’s heading opens its figures, photo, level, facts and its trail pushed on a tap', async ({ page }) => {
   await gotoTrips(page, PINNED_DATE);
   await pickTrip(page, 'seattle');
   await expect(sheet(page).locator('[data-trip-tab]')).toHaveText(['日程', '持ち物']);
-  // nothing to draw: no map box; the list from the title bar down to the tab bar
-  await expect(sheet(page).locator('[data-trip-map], [data-travel-map]')).toHaveCount(0);
-  const [bar, list, tabs] = await Promise.all([box(hdr(page)), box(scroller(page)), box(sheet(page).locator('[data-trip-view] .tabbar'))]);
-  expect(list.y - (bar.y + bar.height)).toBeLessThan(4);
+  // its map at the top (the list under it, down to the tab bar), on day 1 (a past trip: from its top)
+  const [mp, list, tabs] = await Promise.all([box(sheet(page).locator('[data-trip-map]')), box(scroller(page)), box(sheet(page).locator('[data-trip-view] .tabbar'))]);
+  await expect(map(page)).toHaveAttribute('data-focus', '1');
+  expect(Math.abs(list.y - (mp.y + mp.height))).toBeLessThan(4);
   expect(Math.abs(list.y + list.height - tabs.y)).toBeLessThan(4);
   await expect(days(page)).toHaveCount(18);
   const dc = (n: number) => sheet(page).locator(`section[data-day="${n}"]`).evaluate((el) => getComputedStyle(el).getPropertyValue('--dc'));
@@ -211,7 +211,34 @@ test('Seattle (over, English only): 日程 持ち物, the list alone at full hei
   expect([seattle.days[1].date, seattle.days[9].date]).toEqual(['2026-07-03', '2026-07-11']);
   await expect(sheet(page).locator('[data-day-head="2"]')).toHaveText('Fri, Jul 3');
   await expect(sheet(page).locator('[data-day-head="10"]')).toHaveText('Sat, Jul 11');
-  await expect(ln(page, 'r5-1')).not.toHaveText(HOW);
+  await expect(ln(page, 's5-1')).not.toHaveText(HOW);
+  // the map follows the list here too: a hike day (2) focused, its hike's line rings its pin; a day with nothing on the
+  // map (3: its one plan row kept off it) the whole trip; a plan row with a place (day 4's Kerry Park) a line as any
+  // other: selected, its pin ringed, its Googleマップ
+  await listToDay(page, 2);
+  await expect(map(page)).toHaveAttribute('data-focus', '2');
+  await ln(page, 's2-1').click();
+  await expect(map(page)).toHaveAttribute('data-selected', 's2-1');
+  await expect(map(page).locator('[data-pin="s2-1"]')).toHaveAttribute('aria-pressed', 'true');
+  await ln(page, 's2-1').click();
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await listToDay(page, 3);
+  await expect(map(page)).toHaveAttribute('data-focus', 'all');
+  await listToDay(page, 4);
+  await expect(map(page)).toHaveAttribute('data-focus', '4');
+  await ln(page, 's4-3').click();
+  await expect(line(page, 's4-3')).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-selected', 's4-3');
+  await expect(map(page).locator('[data-pin="s4-3"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet(page).locator('[data-more="s4-3"] a')).toHaveAttribute('target', '_blank');
+  // a plan row's pin from the map (day 16's Gas Works Park): its row selected, in the list's view
+  await map(page).locator('[data-pin="s16-1"]').click();
+  await expect(line(page, 's16-1')).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-focus', '16');
+  await inList(page, line(page, 's16-1'));
+  await listScroller(page).evaluate((el) => (el.scrollTop = 0));
+  await expect(map(page)).toHaveAttribute('data-selected', '');
+  await expect(map(page)).toHaveAttribute('data-focus', '1');
   // a heading with details is a button named by its date; its details: the hike's figures first
   await expect(day2.locator('[data-day-head="2"]')).toHaveAccessibleName('Fri, Jul 3');
   await expect(day2.locator('[data-day-head="2"]')).toHaveAttribute('aria-expanded', 'false');
@@ -494,9 +521,28 @@ test.describe('pictures', () => {
     await shot(page, '07b-okinawa-omiya');
     await hdr(page).locator('.back').click();
     await pickTrip(page, 'seattle');
+    await still(page);
     await shot(page, '08-seattle');
-    await listToDay(page, 11, -60);
-    await frames(page);
-    await shot(page, '08b-seattle-middle');
+    // a hike day (2, Lake 22): its hike's line selected
+    await listToDay(page, 2);
+    await ln(page, 's2-1').click();
+    await expect(map(page)).toHaveAttribute('data-selected', 's2-1');
+    await still(page);
+    await shot(page, '08b-seattle-hike');
+    // the city day (4: UW, Pike Place), its plan row Kerry Park selected
+    await ln(page, 's2-1').click();
+    await listToDay(page, 4);
+    await expect(map(page)).toHaveAttribute('data-focus', '4');
+    await ln(page, 's4-3').click();
+    await expect(map(page)).toHaveAttribute('data-selected', 's4-3');
+    await line(page, 's4-3').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await still(page);
+    await shot(page, '08c-seattle-city');
+    // day 16 (plan rows on the map)
+    await ln(page, 's4-3').click();
+    await listToDay(page, 16);
+    await expect(map(page)).toHaveAttribute('data-focus', '16');
+    await still(page);
+    await shot(page, '08d-seattle-day16');
   });
 });

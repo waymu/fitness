@@ -55,7 +55,8 @@ function overlay(): LayerSpecification[] {
       }
     },
     // (its name over the ring, every map's tag: placed first, the basemap's labels it meets give way)
-    { id: TAG_LAYER, type: 'symbol', source: WSRC.stops, filter: ['get', 'sel'], layout: { ...tag.layout, 'text-allow-overlap': true }, paint: tag.paint },
+    // (anchored at its inner end by an edge: engine.ts placeTag; its lines justified to that end)
+    { id: TAG_LAYER, type: 'symbol', source: WSRC.stops, filter: ['get', 'sel'], layout: { ...tag.layout, 'text-justify': 'auto', 'text-allow-overlap': true }, paint: tag.paint },
     ...locLayers(WSRC.loc)
   ];
 }

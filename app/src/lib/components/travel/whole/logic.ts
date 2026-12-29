@@ -84,6 +84,16 @@ export function findStop(days: readonly MapDay[], id: string | null | undefined)
 export const nameOf = (n: MapStop['name'] | undefined, locale: Locale): string =>
   typeof n === 'string' ? n : pick(n, locale);
 
+/** The ringed stop's tag (`name`, 13 px, wrapped at 12 ems) over a stop `x` px into a map `w` wide: centred over it,
+ *  or anchored at its inner end when half its width (a CJK character an em, others ~0.6) would cross the map's edge
+ *  (Seattle's Kerry Park fitted 20 px in: 「erry Park」). */
+export type TagAnchor = 'bottom' | 'bottom-left' | 'bottom-right';
+export function tagAnchor(x: number, w: number, name: string): TagAnchor {
+  const ems = Array.from(name).reduce((n, ch) => n + ((ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1 : 0.6), 0);
+  const half = (Math.min(12, ems) * 13) / 2 + 4;
+  return x < half ? 'bottom-left' : x > w - half ? 'bottom-right' : 'bottom';
+}
+
 export type Inset = { top: number; bottom: number; left: number; right: number };
 /** Whether the point sits inside the map's visible part: its `w`×`h` px less `inset` (the controls and the attribution). */
 export const inView = (p: { x: number; y: number }, w: number, h: number, inset: Inset): boolean =>

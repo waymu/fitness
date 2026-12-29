@@ -2,9 +2,10 @@
 // RowKind) into the lines the list shows, each fact once. A stop is a line (time, place); a leg has no line of its own
 // (its time and words, and its note, go into the tap-open details of the stop it arrives at); a row a line stands for
 // with a place of its own (a leg's or a sunrise's: where the day sets off, a map pin with no line) is that line's
-// `from`; an event is a timed line under its stop (a line of its own before any stop,
-// or after another such); sunrise and sunset only in the details; the night's stop says 「泊」. The line we are heading
-// to during the trip (nowMark) is the one row lit. Pure: the words are the component's.
+// `from`; an event is a timed line under its stop (a line of its own before any stop, or after another such); sunrise
+// and sunset only in the details; the night's stop says 「泊」. A day's plan (`sections`) is its rows as written, one
+// with a place on the map (a free day's stops: Seattle's) selectable as a line is. The line we are heading to during
+// the trip (nowMark) is the one row lit. Pure: the words are the component's.
 import type { Day, DayRow, L, Place, Trip } from '#lib/travel/types.ts';
 import { DASH, stopId } from '#lib/travel/itinerary.ts';
 import { rowNow } from './when.ts';
@@ -94,12 +95,36 @@ export function lines(trip: Pick<Trip, 'places'>, day: Day): Line[] {
   return out;
 }
 
-/** Every line of the trip by day (n → lines). */
-export const ledger = (trip: Pick<Trip, 'places' | 'days'>): Map<number, Line[]> => new Map(trip.days.map((d) => [d.n, lines(trip, d)]));
+/** A plan row (a day's `sections`: a bullet, or a timed row): its name and gloss split, and on the map where it has a
+ *  place (`id` the place's: its pin's, and the row's on the list). */
+interface PlanItem { id?: string; place?: Place; t?: string; name: L; gloss?: L; note?: L }
+export interface Plan { head?: L; rows: PlanItem[] }
 
-/** The line a map id names, and its day: its own, or the one standing for that place's row (a start pin). */
-export function lineOf(all: Map<number, Line[]>, id: string): { day: number; line: Line } | undefined {
-  for (const [day, ls] of all) for (const line of ls) if (line.id === id || line.from.includes(id)) return { day, line };
+/** A day's plan rows, by section. */
+export function plans(trip: Pick<Trip, 'places'>, day: Day): Plan[] {
+  const places = new Map(trip.places.map((p) => [p.id, p]));
+  return (day.sections ?? []).map((s) => ({
+    ...(s.head ? { head: s.head } : {}),
+    rows: s.rows.map((r) => {
+      const place = r.place ? places.get(r.place) : undefined;
+      return { ...(place ? { id: place.id, place } : {}), ...(r.t ? { t: r.t } : {}), ...splitText(r.text), ...(r.note ? { note: r.note } : {}) };
+    })
+  }));
+}
+
+/** A day on the list: its lines, its plan. */
+export interface DayView { lines: Line[]; plans: Plan[] }
+
+/** Every day of the trip (n → its lines and plan). */
+export const ledger = (trip: Pick<Trip, 'places' | 'days'>): Map<number, DayView> => new Map(trip.days.map((d) => [d.n, { lines: lines(trip, d), plans: plans(trip, d) }]));
+
+/** The row a map id names (`id`: its data-line), and its day: a line's own, the line standing for that place's row (a
+ *  start pin), or a plan row's place. */
+export function lineOf(all: Map<number, DayView>, id: string): { day: number; id: string } | undefined {
+  for (const [day, v] of all) {
+    for (const l of v.lines) if (l.id === id || l.from.includes(id)) return { day, id: l.id };
+    for (const p of v.plans) for (const r of p.rows) if (r.id === id) return { day, id };
+  }
   return undefined;
 }
 
@@ -114,10 +139,10 @@ export interface Mark {
 }
 
 /** The one line to light during the trip (the trip's clock: when.ts rowNow), or null outside it. */
-export function nowMark(trip: Trip, all: Map<number, Line[]>, now: number): Mark | null {
+export function nowMark(trip: Trip, all: Map<number, DayView>, now: number): Mark | null {
   const m = rowNow(trip, now);
   if (!m) return null;
-  const ls = all.get(m.day) ?? [];
+  const ls = all.get(m.day)?.lines ?? [];
   const k = Math.max(0, ls.findIndex((l) => l.rows.includes(m.i)));
   const l = ls[k];
   if (!l) return null;

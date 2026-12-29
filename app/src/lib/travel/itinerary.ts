@@ -12,8 +12,8 @@ interface ItinStop {
   /** The place's id (Place.id, `s3-2`) when it is on the map, else `r<day>-<row>`: the list's line and the map's pin
    *  by the same id. */
   id: string;
-  /** In the guide's language, the part before the text's 「 — 」 (its gloss dropped); where the day sets off, its
-   *  place's name. */
+  /** In the guide's language: its place's name (the map's label: 「Lake 22 Trailhead」, not the row's 「Start hike」),
+   *  else the part of the row's text before its 「 — 」. */
   name: string;
   /** None: in the list, not on the map (a flight, a stop without a place). */
   lat?: number;
@@ -68,8 +68,8 @@ export const guideLocale = (trip: Pick<Trip, 'days'>, locale: Locale): Locale =>
 export const stopId = (day: number, row: DayRow, i: number): string => row.place ?? `r${day}-${i}`;
 
 /** The trip's itinerary in the guide's language (guideLocale: the reader's, where it has it). A day's stops: its
- *  `stop`, `stay` and `flight` rows, and another row with a place (where the day sets off: a leg's or a sun row's,
- *  named for its place, no line of its own). */
+ *  `stop`, `stay` and `flight` rows, and another row with a place (where the day sets off: a leg's or a sun row's, no
+ *  line of its own); then its plan rows' places (types.ts PlanRow: no leg). A stop with a place is named for it. */
 export function itinerary(trip: Trip, reader: Locale): Itinerary {
   const locale = guideLocale(trip, reader);
   const places = new Map(trip.places.map((p) => [p.id, p]));
@@ -80,8 +80,12 @@ export function itinerary(trip: Trip, reader: Locale): Itinerary {
         const start = r.kind !== 'stop' && r.kind !== 'stay' && r.kind !== 'flight';
         if (start && !r.place) return;
         const p = r.place ? places.get(r.place) : undefined;
-        stops.push({ id: stopId(d.n, r, i), name: namePart(pick(p && start ? p.name : r.text, locale)), ...(p ? { lat: p.lat, lng: p.lon } : {}) });
+        stops.push({ id: stopId(d.n, r, i), name: namePart(pick(p ? p.name : r.text, locale)), ...(p ? { lat: p.lat, lng: p.lon } : {}) });
       });
+      for (const r of (d.sections ?? []).flatMap((s) => s.rows)) {
+        const p = r.place ? places.get(r.place) : undefined;
+        if (p) stops.push({ id: p.id, name: namePart(pick(p.name, locale)), lat: p.lat, lng: p.lon });
+      }
       const legs = trip.legs.filter((l) => l.day === d.n).map((l) => ({ mode: l.mode, line: l.line }));
       return { i: d.n, colour: colourOf(trip, d.n), stops, legs };
     })

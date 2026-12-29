@@ -128,7 +128,7 @@ for (const [h, ins] of [[852, IPHONE], [659, SAFARI_BAR]] as const) {
             await fromMenu(page, 'travel', how);
             await page.locator('dialog[open] [data-travel-settings-open]')[how]();
             await expect(page.locator('dialog[open] [data-offline-row="trip-okinawa"]')).toHaveAttribute('data-offline-state', 'gone');
-            await expect(page.locator('dialog[open] [data-offline-row]')).toHaveCount(3);
+            await expect(page.locator('dialog[open] [data-offline-row]')).toHaveCount(4);
             await clean();
           } else if (s === 'trail') {
             // a Japan trail (its OSM layer in the panel): the map's controls, the peek, the line key

@@ -22,7 +22,8 @@ a private value. Each trip's dates and `tz` drive "today"; `dayColors`, one a da
 ### Rows
 A day row's `kind` (`RowKind`): `stop`, `stay` (not `booked`: 「未予約」), `leg` (no line: its time and words in the
 details of the stop it reaches; `go`, the way and minutes where no routed `Leg` has them, data only), `event`,
-`flight`, `sun`. A note never says a leg's minutes or km (`LEG_ECHO`); a gloss follows 「 — 」 (`itinerary.ts DASH`).
+`flight`, `sun`. A plan row (`sections`, `PlanRow`) may name a stop of its day: a pin, no leg. A note never says a
+leg's minutes or km (`LEG_ECHO`); a gloss follows 「 — 」 (`itinerary.ts DASH`).
 
 ## Itinerary
 `lib/travel/itinerary.ts itinerary(trip, locale)`: days, their stops and legs, as 日程's map reads them; the list's
@@ -79,4 +80,5 @@ The trash (there and on a trail's map) deletes at once with 取り消す (`compo
 ## Trip facts
 Each trip module's header holds its verified facts. **Place links:** a real place, never a coordinate (Evertrail's
 Google link, `maps/place//data=!4m2!3m1!1s<FID>`, else `?api=1&query=`); never invent an FID; `?cid=` fails silently.
-Seattle is English only, no map; its hikes open トレイル ([hiking](hiking.md#entry)).
+Seattle is English only; its hikes open トレイル ([hiking](hiking.md#entry)); every Home pin is Redmond's centre, never
+the house.

@@ -21,8 +21,12 @@ export interface Photo { src: string; w: number; h: number; alt?: L; caption?: L
  *  bullet (no `t`). `note` is the source's small print under the line. */
 export interface Row { t?: string; text: L; note?: L }
 
+/** A day plan's row (Day.sections): `place` a stop of that day on the map (Place), numbered after the day's row stops;
+ *  no leg into or out of it (a bullet has no time or order). On 日程, a line like a row stop's: its dot, selectable. */
+interface PlanRow extends Row { place?: string }
+
 /** A headed list inside a card: `tl` an hour-by-hour timeline (rows carry `t`), `bul` bullets. */
-interface Section { head?: L; kind: 'tl' | 'bul'; rows: Row[] }
+interface Section<R extends Row = Row> { head?: L; kind: 'tl' | 'bul'; rows: R[] }
 
 interface Stat { k: L; v: L }
 
@@ -79,7 +83,7 @@ export interface Day {
   sub?: L;
   /** The hour-by-hour timeline (none on a free day: its plan is in `sections`). */
   rows: DayRow[];
-  sections?: Section[];
+  sections?: Section<PlanRow>[];
   links?: Link[];
   note?: L;
   photo?: Photo;
@@ -88,15 +92,15 @@ export interface Day {
 }
 
 export interface Place {
-  /** Stops `s<day>-<i>`; candidates: a camp's slug (= Camp.id), `n-<slug>` nature, `f-<slug>` food. `link`: the
-   *  place on Maps (a line's Googleマップ). A leg's `min` / `km` are data only: nothing shows them, by choice;
-   *  trips.test's guards read them. */
+  /** Stops `s<day>-<i>` (the day's row places, then its plan rows'); candidates: a camp's slug (= Camp.id), `n-<slug>`
+   *  nature, `f-<slug>` food. `link`: the place on Maps (a line's Googleマップ). A leg's `min` / `km` are data only:
+   *  nothing shows them, by choice; trips.test's guards read them. */
   id: string;
   kind: 'stop' | 'camp' | 'nature' | 'food';
   name: L;
   lat: number;
   lon: number;
-  /** Stops: the day, the index in the day, the arrival in minutes after local midnight. */
+  /** Stops: the day, the index in the day, the arrival in minutes after local midnight (none for a plan row's). */
   day?: number;
   i?: number;
   min?: number;

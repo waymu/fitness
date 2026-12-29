@@ -98,7 +98,7 @@ test('a stranger opens the link: the list, a trip with 🔒 for every private va
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
-test('日程’s map at the top, without オフライン用に保存 or the locate button (for reference); a line tapped rings its pin, a pin tapped selects its line; Seattle no map box; 準備 holds the campsites', async ({ page, relay }) => {
+test('日程’s map at the top, without オフライン用に保存 or the locate button (for reference); a line tapped rings its pin, a pin tapped selects its line; Seattle’s map too; 準備 holds the campsites', async ({ page, relay }) => {
   void relay;
   // (the trip map's stub: its pins as buttons)
   await page.addInitScript(() => localStorage.setItem('e2e.render', 'none'));
@@ -121,11 +121,11 @@ test('日程’s map at the top, without オフライン用に保存 or the loca
   await expect(map).toHaveAttribute('data-selected', 's5-4');
   await expect(page.locator('[data-more="s5-4"]')).toBeInViewport();
   await page.getByRole('button', { name: '戻る' }).tap();
-  // a hike day (Seattle's Lake 22): no map box at all; its facts, never the app's トレイル button nor a link off to the
-  // gone trail-map site
+  // a hike day (Seattle's Lake 22): its map at the top too (no locate button); its facts, never the app's トレイル
+  // button nor a link off to the gone trail-map site
   await page.locator('[data-trip="seattle"]').tap();
-  await expect(page.locator('[data-share-trip="seattle"]')).toBeVisible();
-  await expect(page.locator('[data-trip-map], [data-travel-map]')).toHaveCount(0);
+  await expect(page.locator('[data-share-trip="seattle"] [data-trip-map] [data-travel-map]')).toBeVisible();
+  await expect(page.locator('[data-share-trip="seattle"] [data-locate]')).toHaveCount(0);
   const day2 = page.locator('section[data-day="2"]');
   await day2.locator('[data-day-head="2"]').tap();
   await expect(day2.locator('[data-day-tip="2"]')).toContainText('Granite Falls, WA');

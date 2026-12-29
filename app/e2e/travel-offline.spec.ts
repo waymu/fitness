@@ -1,4 +1,4 @@
-// 旅行 › 設定's オフライン地図 (docs/travel.md "Offline"): a row per trip with a map (Seattle has none), each its area's
+// 旅行 › 設定's オフライン地図 (docs/travel.md "Offline"): a row per trip with a map (every trip's now), each its area's
 // save from there: its size, saving (the bar, 止める: what's in kept, 一部のみ), saved with its date and size, kept on
 // reopening; a save that can't start says why (offline, another saving); the trash asks first (キャンセル keeps it),
 // a gone area's only forgets it. The trip's map (日程's top) has no save pill, the title bar the trip's own; offline, a
@@ -50,9 +50,9 @@ test('saved from 設定: progress, saved on reopening and offline on the map; th
   }, AREA);
   const tiles = await holdTiles(page);
   await settings(page, how);
-  // the trips with a map, in the list's order (coming, then past); Seattle's none
-  await expect(tripsSheet(page).locator('[data-offline-row]')).toHaveCount(3);
-  await expect(row(page, 'seattle')).toHaveCount(0);
+  // the trips with a map, in the list's order (coming, then past): all four, Seattle's too
+  await expect(tripsSheet(page).locator('[data-offline-row]')).toHaveCount(4);
+  await expect(row(page, 'seattle')).toHaveAttribute('data-offline-state', 'none');
   await expect(row(page, 'okinawa')).toHaveAttribute('data-offline-state', 'none');
   await expect(row(page, 'okinawa')).toContainText(/約 \d+\.\d MB/);
 

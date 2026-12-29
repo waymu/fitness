@@ -6,7 +6,7 @@
 import { expect, howOf, test, type Page } from './fixtures.ts';
 import { loaded3d } from './island.ts';
 import { fromMenu, openFoodSheet } from './hud.ts';
-import { gotoTrip, pickTrip, tripsSheet } from './trips.ts';
+import { gotoTrip, tripsSheet } from './trips.ts';
 
 const sheet = (page: Page) => page.locator('dialog[open]');
 const health = (page: Page) => page.getByRole('button', { name: 'けんこう', exact: true });
@@ -155,19 +155,28 @@ test('three kept at most: the least recently opened let go', async ({ page }) =>
   await expect(sheet(page).locator('[data-wedding][data-kept-tag]')).toHaveCount(1);
 });
 
-test('りょこう: kept on a trip’s page, where it was left (Seattle: no map); a trip whose 日程 made its map let go at the close, from any page (no map held closed)', async ({ page }) => {
-  await gotoTrip(page, 'seattle', 'pack');
-  await tag(page, '[data-trip-view="seattle"]');
-  await closed(page);
-  await fromMenu(page, 'travel');
-  await expect(tripsSheet(page).locator('[data-trip-view="seattle"][data-kept-tag]')).toHaveCount(1);
-  await expect(tripsSheet(page).locator('[data-pane="pack"]')).toBeVisible();
+test('りょこう: a trip whose 日程 made its map let go at the close, from any page (no map held closed); reopened on 持ち物 (its map not made), kept where it was left', async ({ page }) => {
   // NZ: its 日程 (the map at its top, made), then 持ち物: closed, nothing kept
-  await sheet(page).locator('.navbar:not([inert] .navbar) [data-nav-back]').click();
-  await pickTrip(page, 'nz');
+  await gotoTrip(page, 'nz', 'pack');
+  await expect(tripsSheet(page).locator('[data-trip-map]')).toBeHidden();
+  await tag(page, '[data-trip-view="nz"]');
+  await closed(page);
+  await expect(page.locator('[data-travel]')).toHaveCount(0);
+  await expect(page.locator('[data-travel-map]')).toHaveCount(0);
+  // the pill again: the trip built afresh on 持ち物, the map never made (日程 not shown): kept at this close
+  await fromMenu(page, 'travel');
+  await expect(tripsSheet(page).locator('[data-pane="pack"]')).toBeVisible();
+  await expect(tripsSheet(page).locator('[data-trip-view="nz"][data-kept-tag]')).toHaveCount(0);
+  await expect(tripsSheet(page).locator('[data-travel-map]')).toHaveCount(0);
+  await tag(page, '[data-trip-view="nz"]');
+  await closed(page);
+  await expect(page.locator('dialog:not([open]) [data-trip-view="nz"][data-kept-tag]')).toHaveCount(1);
+  await fromMenu(page, 'travel');
+  await expect(tripsSheet(page).locator('[data-trip-view="nz"][data-kept-tag]')).toHaveCount(1);
+  await expect(tripsSheet(page).locator('[data-pane="pack"]')).toBeVisible();
+  // 日程 then (its map made): let go at the close again
+  await tripsSheet(page).locator('[data-trip-tab="days"]').click();
   await expect(tripsSheet(page).locator('[data-trip-map] [data-travel-map]')).toBeVisible();
-  await tripsSheet(page).locator('[data-trip-tab="pack"]').click();
-  await expect(tripsSheet(page).locator('[data-travel-map]')).toBeHidden();
   await closed(page);
   await expect(page.locator('[data-travel]')).toHaveCount(0);
   await expect(page.locator('[data-travel-map]')).toHaveCount(0);

@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { L, Trip, TripId } from './types.ts';
+import type { Day, L, Trip, TripId } from './types.ts';
 import { parseTokens, privateKeys } from './tokens.ts';
 import { okinawa } from './trips/okinawa.ts';
 import { seattle } from './trips/seattle.ts';
@@ -21,6 +21,8 @@ import { TRAIL_SLUGS } from '../hiking/slugs.ts';
 
 const TRIPS: Record<TripId, Trip> = { okinawa, seattle, nz, zao };
 const TRIP_IDS = Object.keys(TRIPS) as TripId[];
+/** A day's plan rows' places (types.ts PlanRow), in order. */
+const planPlaces = (d: Day): string[] => (d.sections ?? []).flatMap((s) => s.rows.flatMap((r) => (r.place ? [r.place] : [])));
 const STATIC = join(import.meta.dirname, '..', '..', '..', 'static');
 
 /** The private values each trip note carries (the keys only: the values live on the relay): a 共有リンク never shares
@@ -144,13 +146,27 @@ describe('the trip data', () => {
       expect(ls[0].from).toBe(`s${ls[0].day}-${ls[0].i - 1}`);
       for (let j = 1; j < ls.length; j++) expect(ls[j].from).toBe(ls[j - 1].to);
     }
-    // a leg into every stop but each day's first, plus that one
-    const into = t.places.filter((p) => p.kind === 'stop' && p.i! > 0).length;
+    // a leg into every row stop but each day's first, plus that one (a plan row's place has none: its own guard)
+    const planned = new Set(t.days.flatMap(planPlaces));
+    const into = t.places.filter((p) => p.kind === 'stop' && p.i! > 0 && !planned.has(p.id)).length;
     expect(t.legs.length).toBe(into + (id === 'okinawa' ? 1 : 0));
   });
-  it.each(TRIP_IDS)('%s: a day row’s place is one of that day’s stops', (id) => {
+  it.each(TRIP_IDS)('%s: a day row’s or plan row’s place is one of that day’s stops', (id) => {
     const t = TRIPS[id];
-    for (const d of t.days) for (const r of d.rows) if (r.place) expect(t.places.find((p) => p.id === r.place)?.day).toBe(d.n);
+    for (const d of t.days)
+      for (const pid of [...d.rows.flatMap((r) => (r.place ? [r.place] : [])), ...planPlaces(d)])
+        expect(t.places.find((p) => p.id === pid && p.kind === 'stop')?.day, pid).toBe(d.n);
+  });
+  it.each(TRIP_IDS)('%s: a plan row’s place: numbered on after the day’s row places, in order, once in the day, no leg into or out of it', (id) => {
+    const t = TRIPS[id];
+    const at = (pid: string) => t.places.find((p) => p.id === pid)?.i ?? -1;
+    for (const d of t.days) {
+      const rows = d.rows.flatMap((r) => (r.place ? [r.place] : [])), plan = planPlaces(d);
+      expect(plan.filter((x, k) => rows.includes(x) || plan.indexOf(x) !== k), `day ${d.n}`).toEqual([]);
+      const is = plan.map(at);
+      expect(is, `day ${d.n}`).toEqual(is.map((_, k) => Math.max(-1, ...rows.map(at)) + 1 + k));
+      for (const pid of plan) expect(t.legs.some((l) => l.from === pid || l.to === pid), pid).toBe(false);
+    }
   });
   it.each(TRIP_IDS)('%s: no text is empty, and none has a broken character or markup left', (id) => {
     for (const [path, l] of texts(TRIPS[id])) {

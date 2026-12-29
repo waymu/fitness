@@ -1,7 +1,7 @@
 // 日程's lines (ledger.ts): a day's rows folded by their kind, each fact once; the one line lit during the trip.
 import { describe, expect, it } from 'vitest';
 import { instantIn } from '#lib/time/zone.ts';
-import { ledger, lineOf, lines, nowMark, splitText, type Line } from './ledger.ts';
+import { ledger, lineOf, lines, nowMark, plans, splitText, type Line } from './ledger.ts';
 import { nz } from '#lib/travel/trips/nz.ts';
 import { okinawa } from '#lib/travel/trips/okinawa.ts';
 import { seattle } from '#lib/travel/trips/seattle.ts';
@@ -46,10 +46,10 @@ describe('lines', () => {
     const all = ledger(nz);
     expect(day(nz, 3)[0].from).toEqual(['s3-0']);
     // Okinawa's camp mornings: the start pin on the sunrise row, not a leg
-    expect(lineOf(ledger(okinawa), 's2-0')).toMatchObject({ day: 2, line: { id: 's2-1' } });
-    expect(lineOf(all, 's3-0')).toMatchObject({ day: 3, line: { id: 's3-1' } });
-    expect(lineOf(all, 's3-2')).toMatchObject({ day: 3, line: { id: 's3-2' } });
-    expect(lineOf(all, 'r1-0')).toMatchObject({ day: 1, line: { id: 'r1-0' } });
+    expect(lineOf(ledger(okinawa), 's2-0')).toEqual({ day: 2, id: 's2-1' });
+    expect(lineOf(all, 's3-0')).toEqual({ day: 3, id: 's3-1' });
+    expect(lineOf(all, 's3-2')).toEqual({ day: 3, id: 's3-2' });
+    expect(lineOf(all, 'r1-0')).toEqual({ day: 1, id: 'r1-0' });
     expect(lineOf(all, 'nowhere')).toBeUndefined();
   });
 
@@ -68,10 +68,31 @@ describe('lines', () => {
     expect(splitText({ en: 'Lunch' })).toEqual({ name: { en: 'Lunch' } });
   });
 
-  it('Seattle: a leg without a map, its hour and words in the details; a free day has no lines', () => {
-    expect(day(seattle, 7)[0].more).toEqual([{ t: '6:00', text: { en: 'Depart' } }]);
-    expect(day(seattle, 7)[0].place).toBeUndefined();
+  it('Seattle: a leg’s hour and words in the details, its place the line’s start pin; an event’s place its line’s too; a free day has no lines', () => {
+    expect(day(seattle, 7)[0]).toMatchObject({ id: 's7-1', more: [{ t: '6:00', text: { en: 'Depart' } }], from: ['s7-0'] });
+    expect(day(seattle, 7)[0].place?.id).toBe('s7-1');
+    // day 1: picked up at Sea-Tac (an event under the flight's line)
+    expect(day(seattle, 1)[0]).toMatchObject({ id: 'r1-0', kind: 'flight', from: ['s1-0'] });
+    expect(day(seattle, 1)[0].place).toBeUndefined();
     expect(day(seattle, 3)).toEqual([]);
+  });
+});
+
+describe('plans', () => {
+  // (a free day's plan with its stops on the map, as Seattle's bullet-only days)
+  const trip = {
+    places: [{ id: 's8-0', kind: 'stop' as const, name: { en: 'Snoqualmie Falls' }, lat: 47.54, lon: -121.84, day: 8, i: 0 }],
+    days: [{ n: 8, date: '2026-07-09', title: { en: 'Snoqualmie Falls' }, rows: [], sections: [{ kind: 'bul' as const, head: { en: 'Day' }, rows: [{ text: { en: 'Snoqualmie Falls — with Mom & Dad' }, place: 's8-0' }, { text: { en: 'Souvenir shopping' }, note: { en: 'afternoon' } }] }] }]
+  };
+  it('a plan row: its name and gloss split; on the map by its place (its id the place’s), the others not', () => {
+    expect(plans(trip, trip.days[0])).toEqual([
+      { head: { en: 'Day' }, rows: [{ id: 's8-0', place: trip.places[0], name: { en: 'Snoqualmie Falls' }, gloss: { en: 'with Mom & Dad' } }, { name: { en: 'Souvenir shopping' }, note: { en: 'afternoon' } }] }
+    ]);
+  });
+  it('a plan row’s place names that row (its pin selects it); a day of plan rows has no lines', () => {
+    const all = ledger(trip);
+    expect(all.get(8)?.lines).toEqual([]);
+    expect(lineOf(all, 's8-0')).toEqual({ day: 8, id: 's8-0' });
   });
 });
 

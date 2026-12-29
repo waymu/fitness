@@ -3,8 +3,8 @@
 // made, the stub's dots are buttons and its state the hook's (window.__travelMap); the page around it is the real one:
 // the map follows the list (the day at the list's top focused, the others faded; the 全体 pill the whole trip till the
 // list moves on), a line tapped rings its pin, a pin tapped selects its line (scrolled into view, its details open), an
-// empty map's tap or the line again lets go, as does the line scrolled out of the list; a trip with no map (Seattle) has
-// no map box; the candidate layers; the locate button. Drawn (@render): MapLibre on the fixture tiles (never the
+// empty map's tap or the line again lets go, as does the line scrolled out of the list; the candidate layers; the
+// locate button. Drawn (@render): MapLibre on the fixture tiles (never the
 // network): the list's day fitted (its route), 全体 the whole trip, a stop tapped ringed with the zoom kept, a line's stop
 // off the zoomed-in map panned into its visible part; the map kept across a page switch (one map, idle while hidden);
 // offline, the route alone with a note; no tile yet, 「地図を読み込み中…」. Its context let go of on close: leaks.spec.
@@ -175,16 +175,6 @@ test('Okinawa: a start pin (s2-0, day 2’s sunrise at the camp) selects the lin
   await expect(map(page)).toHaveAttribute('data-selected', tent.from[0]);
   await expect(pin(page, tent.from[0])).toHaveAttribute('aria-pressed', 'true');
   await expect(map(page)).toHaveAttribute('data-focus', '3');
-});
-
-test('a trip without a map (Seattle, an English guide): 日程 is the list alone, full height: no map box, no map', async ({ page }) => {
-  await gotoTrip(page, 'seattle');
-  await expect(tab(page, 'days')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('dialog[open] [data-trip-tab]')).toHaveText(['日程', '持ち物']);
-  await expect(page.locator('dialog[open] :is([data-trip-map], [data-travel-map])')).toHaveCount(0);
-  const [bar, list] = await Promise.all([page.locator('dialog[open] [data-trip-view] .navbar').boundingBox(), listScroller(page).boundingBox()]);
-  expect(list!.y - (bar!.y + bar!.height)).toBeLessThan(4);
-  await expect(page.locator('dialog[open] [data-itinerary="seattle"]')).toBeVisible();
 });
 
 test('Okinawa: the one layer button, its three layers off at first; the campsites on, a camp’s card (✕ back); a nature dot its name', async ({ page }) => {

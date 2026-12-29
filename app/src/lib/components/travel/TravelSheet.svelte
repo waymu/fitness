@@ -22,7 +22,7 @@
   // `keep`: a reopening at once, where it was left, its scroll too), but for a trip on now (built again: today's day,
   // the row that is now in view) and a trip whose map was made (日程's, the first time it showed: a closed sheet holds
   // no MapLibre map, so it is let go at the close, whichever page it closes on; while open, the map stays made across
-  // the pages: TripView). A mapless trip (Seattle's) is kept. Built again, a trip opens where it was left all the same
+  // the pages: TripView). A mapless trip is kept. Built again, a trip opens where it was left all the same
   // (its page, 日程's scroll, day and selected line: `tabs`, `spots`).
   import { untrack } from 'svelte';
   import '#lib/i18n/travel.ts';

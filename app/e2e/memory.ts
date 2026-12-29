@@ -55,21 +55,30 @@ export async function collect(cdp: CDPSession) {
   for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
 }
 
-/** The page's memory now, GC'd. */
+/** The page's memory now, GC'd till the contexts counted stop dropping. */
 export async function measure(page: Page): Promise<Probe> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
-  await collect(cdp);
+  // GC, then the count read in a fresh task (a WeakRef's target is collected only after the task that last read it: 50
+  // ms on, at 0 ms after CDP's GC Chromium sometimes still has it); three rounds at least, then till two reads agree. A
+  // WebGL context lost on leaving its page (the island's: endRenderer) often outlives a round of collectGarbage and goes
+  // with the next, no time between (an island → shop round trip under load: 4 contexts after the first round, 1 after
+  // the second); one round counted it in leaks.spec's last trip-map probe but not its first, 1 run in 3 (12-29)
+  let w = await watched(page);
+  for (let i = 0, last = -1; i < 6; i++) {
+    await collect(cdp);
+    await page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
+    w = await watched(page);
+    if (i >= 2 && w.gl + w.map * 1000 === last) break;
+    last = w.gl + w.map * 1000;
+  }
   // (the DOM nodes alive, in the document or detached and still held)
   const { metrics } = await cdp.send('Performance.getMetrics');
   // (the ArrayBuffers' bytes: JSHeapUsedSize leaves them out, and on the island they're most of the page's memory)
   const hu = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number; backingStorageSize?: number; embedderHeapUsedSize?: number };
   await cdp.detach();
-  // (a WeakRef's target is collected only after the task that last read it: read in a fresh one, 50 ms on: at 0 ms
-  // after CDP's GC Chromium sometimes still has it)
-  await page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
   const mb = (n = 0) => Math.round(n / 1e4) / 100;
-  return { ...(await watched(page)), nodes: metrics.find((m) => m.name === 'Nodes')?.value ?? 0, ab: mb(hu.backingStorageSize), heap: mb(hu.usedSize), emb: mb(hu.embedderHeapUsedSize) };
+  return { ...w, nodes: metrics.find((m) => m.name === 'Nodes')?.value ?? 0, ab: mb(hu.backingStorageSize), heap: mb(hu.usedSize), emb: mb(hu.embedderHeapUsedSize) };
 }
 
 /** The page hidden (an iOS app switch: visibilitychange only, never pagehide), then shown again. */

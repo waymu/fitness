@@ -14,7 +14,7 @@
   // auto`, never the selected line's. `scroller` is the list's own scrolling box (the heading sticks to its top); the day
   // at its top is `viewDay`; with `reach` (a map over the list follows it) the last day is tall enough to get there.
   import { onMount, tick, untrack } from 'svelte';
-  import type { Day, L, Trip } from '#lib/travel/types.ts';
+  import type { Day, L, Place, Trip } from '#lib/travel/types.ts';
   import { colourOf, guideLocale } from '#lib/travel/itinerary.ts';
   import { i18n, pinLocale, t } from '#lib/i18n/index.ts';
   import Icon from '../ui/Icon.svelte';
@@ -23,7 +23,7 @@
   import Stats from './Stats.svelte';
   import Links from './Links.svelte';
   import Photo from './Photo.svelte';
-  import { ledger, lineOf, nowMark, splitText, type Line, type Mark } from './ledger.ts';
+  import { ledger, lineOf, nowMark, type Line, type Mark, type Plan } from './ledger.ts';
   import { rowMin } from './when.ts';
   import { dateOn, headDate } from '#lib/i18n/tripDates.ts';
   import { pick } from '#lib/i18n/pair.ts';
@@ -63,19 +63,22 @@
   let eagerTo = $state(untrack(() => at) === null ? 0 : Infinity);
   /** Days drawn lazily: below the lit one (or past the first two), not the selected line's, nor one down to `eagerTo`. */
   const lazy = (n: number) => n > eagerTo && n !== sel?.day && n > (mark?.day ?? 2);
-  /** A text's extra lines (~18 Japanese characters a line in the text column, English twice as many). */
-  const wrap = (s: string, h: number) => Math.max(0, Math.ceil((s.length * (lang === 'ja' ? 1 : 0.5)) / 18) - 1) * h;
+  /** A text's extra lines (~17 Japanese characters a line in the text column, English twice as many). */
+  const wrap = (s: string, h: number) => Math.max(0, Math.ceil((s.length * (lang === 'ja' ? 1 : 0.5)) / 17) - 1) * h;
   /** A lazy day's height before it is first drawn, from what it holds (WebKit has no scroll anchoring: a close guess
-   *  keeps the page from jumping as it is drawn): the heading 44, a line 44, a soft row 26, a plan's heading 30. */
-  const guess = (d: Day, ls: Line[]) =>
-    44 +
+   *  keeps the page from jumping as it is drawn): the heading 44 and the card's 4 above it, a line 44, a soft row 26,
+   *  a plan's heading 30. */
+  const guess = (ls: Line[], ps: Plan[]) =>
+    48 +
     ls.reduce((h, l) => h + 44 + wrap(pick(l.name, lang) + pick(l.gloss, lang), 22) + l.subs.length * 26, 0) +
-    (d.sections ?? []).reduce((h, s) => h + (s.head ? 30 : 0) + s.rows.reduce((k, r) => k + 26 + wrap(pick(r.text, lang) + pick(r.note, lang), 20), 0), 0);
+    ps.reduce((h, s) => h + (s.head ? 30 : 0) + s.rows.reduce((k, r) => k + (r.place ? 44 : 26) + wrap(pick(r.name, lang) + pick(r.gloss, lang) + pick(r.note, lang), r.place ? 22 : 20), 0), 0);
 
-  const mapsHref = (l: Line) => l.place?.link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pick(l.name, 'en') + ' ' + pick(trip.title, 'en'))}`;
+  const mapsHref = (name: L, p: Place) => p.link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pick(name, 'en') + ' ' + pick(trip.title, 'en'))}`;
   const hikeLine = (d: Day) => (d.hike ? `${fmtKm(d.hike.km)} · ${tr('travel.it.gain', { m: fmtM(d.hike.gainM) })} · ${pick(d.hike.time, lang)}` : '');
   /** The heading's details: the day's photo and tip, a hike's facts and trail, its links where no stop has its own. */
-  const hasTip = (d: Day) => !!d.note || !!d.hike || !!d.photo || (!!d.links?.length && !(all.get(d.n) ?? []).some((l) => l.place));
+  const hasTip = (d: Day) => !!d.note || !!d.hike || !!d.photo || (!!d.links?.length && !onMap(d.n));
+  /** Whether any of a day's rows is on the map (each then has its own Googleマップ: the day's links not needed). */
+  const onMap = (n: number) => !!all.get(n)?.lines.some((l) => l.place) || !!all.get(n)?.plans.some((p) => p.rows.some((r) => r.place));
   const LEVEL = { mod: 'leaf', hard: '', epic: 'coral' } as const;
   /** Which of a line's details keep their time in the time column: only going forward from the line's and its events'
    *  (a leg's departure, a sunrise or a sunset before a later event: inline in its text instead). */
@@ -110,16 +113,16 @@
   export function show(id: string) {
     selected = id;
     going = id;
-    void reveal(lineOf(all, id)?.line.id ?? id).then(() => {
+    void reveal(lineOf(all, id)?.id ?? id).then(() => {
       if (going === id) going = null;
       track();
     });
   }
-  /** A line tapped: selected (again: let go; a line with no pin of its own by its start pin, which the map rings), held
-   *  under the finger (WebKit has no scroll anchoring: an open line above it closing would move it). */
-  async function tap(l: Line, el: HTMLElement) {
+  /** A row tapped: `id` selected (null: let go), the row held under the finger (WebKit has no scroll anchoring: an open
+   *  line above it closing would move it). A line with no pin of its own is selected by its start pin (the map rings it). */
+  async function tap(id: string | null, el: HTMLElement) {
     const y = el.getBoundingClientRect().top;
-    selected = sel?.line.id === l.id ? null : l.place ? l.id : (l.from[0] ?? l.id);
+    selected = id;
     await tick();
     const dy = el.getBoundingClientRect().top - y;
     if (dy && scroller) scroller.scrollTop += dy;
@@ -188,12 +191,16 @@
 </script>
 
 {#snippet gloss(l: L | undefined)}{#if pick(l, lang)}{' '}<span class="gl"><Txt {l} {note} /></span>{/if}{/snippet}
+{#snippet gmaps(name: L, p: Place)}
+  <p class="row soft"><span class="tx"><a class="act" data-sfx="open" href={mapsHref(name, p)} target="_blank" rel="noopener" aria-label="{tr('travel.it.gmaps')} ({tr('travel.opens')})">{tr('travel.it.gmaps')} <Icon name="external-link" size={13} /></a></span></p>
+{/snippet}
 
 <div class="itin guide" data-itinerary={trip.id} bind:this={list}>
   {#each trip.days as d (d.n)}
-    {@const ls = all.get(d.n) ?? []}
+    {@const ls = all.get(d.n)?.lines ?? []}
+    {@const ps = all.get(d.n)?.plans ?? []}
     {@const tip = hasTip(d)}
-    <section class="day" class:lazy={lazy(d.n)} data-day={d.n} style:--dc={colourOf(trip, d.n)} style:contain-intrinsic-size={lazy(d.n) ? `auto ${guess(d, ls)}px` : undefined}>
+    <section class="day" class:lazy={lazy(d.n)} data-day={d.n} style:--dc={colourOf(trip, d.n)} style:contain-intrinsic-size={lazy(d.n) ? `auto ${guess(ls, ps)}px` : undefined}>
       <h2 class="dh">
         <svelte:element this={tip ? 'button' : 'span'} type={tip ? 'button' : undefined} class="row hb" data-sfx="page" aria-expanded={tip ? tipOpen === d.n : undefined} data-day-head={d.n} onclick={() => tip && (tipOpen = tipOpen === d.n ? null : d.n)} role={tip ? undefined : 'presentation'}>
           <i class="mk" aria-hidden="true"></i>
@@ -201,77 +208,93 @@
           {#if tip}<span class="chev" aria-hidden="true"></span>{/if}
         </svelte:element>
       </h2>
-      {#if tipOpen === d.n}
-        <div class="tip" data-day-tip={d.n}>
-          {#if d.photo}<Photo photo={d.photo} />{/if}
-          {#if d.note}<p><Txt l={d.note} {note} /></p>{/if}
-          {#if d.hike}
-            <p class="hike"><Phrases text={hikeLine(d)} /></p>
-            <p class="lv"><b class="sticker {LEVEL[d.hike.level]}">{tr(`travel.hike.${d.hike.level}`)}</b><Txt l={d.hike.where} {note} /></p>
-            <Stats stats={[{ k: tr('travel.hike.drive'), v: d.hike.drive }, { k: tr('travel.hike.route'), v: d.hike.route }, { k: tr('travel.hike.pass'), v: d.hike.pass }]} {note} />
-            {@const trail = d.hike.trail}
-            {#if trail && ontrail}
-              <button type="button" class="act" data-sfx="open" data-trail-open={trail} onclick={() => ontrail(trail)}><Icon name="mountain" size={15} />{tr('travel.hike.trail')}</button>
-            {/if}
+      {#if tipOpen === d.n || ls.length || ps.length}
+        <div class="rows">
+          {#if tipOpen === d.n}
+            <div class="tip" data-day-tip={d.n}>
+              {#if d.photo}<Photo photo={d.photo} />{/if}
+              {#if d.note}<p><Txt l={d.note} {note} /></p>{/if}
+              {#if d.hike}
+                <p class="hike"><Phrases text={hikeLine(d)} /></p>
+                <p class="lv"><b class="sticker {LEVEL[d.hike.level]}">{tr(`travel.hike.${d.hike.level}`)}</b><Txt l={d.hike.where} {note} /></p>
+                <Stats stats={[{ k: tr('travel.hike.drive'), v: d.hike.drive }, { k: tr('travel.hike.route'), v: d.hike.route }, { k: tr('travel.hike.pass'), v: d.hike.pass }]} {note} />
+                {@const trail = d.hike.trail}
+                {#if trail && ontrail}
+                  <button type="button" class="act" data-sfx="open" data-trail-open={trail} onclick={() => ontrail(trail)}><Icon name="mountain" size={15} />{tr('travel.hike.trail')}</button>
+                {/if}
+              {/if}
+              {#if d.links?.length && !onMap(d.n)}<Links links={d.links} {note} />{/if}
+            </div>
           {/if}
-          {#if d.links?.length && !ls.some((l) => l.place)}<Links links={d.links} {note} />{/if}
+          {#if ls.length}
+            <ol class="lines">
+              {#each ls as l (l.id)}
+                {@const lit = mark?.id === l.id}
+                {@const past = !lit && !!mark?.past(d.n, l.id)}
+                {@const can = l.more.length > 0 || !!l.place || l.subs.some((s) => s.note)}
+                {@const on = sel?.id === l.id}
+                <li class="line" class:lit class:past class:on data-line={l.id} data-selected={on ? '' : undefined} data-now={lit ? mark?.state : undefined} aria-current={lit ? 'time' : undefined}>
+                  <svelte:element this={can ? 'button' : 'div'} type={can ? 'button' : undefined} class="row ln" class:dd={!!l.dd} data-sfx="page" aria-expanded={can ? on : undefined} onclick={(e: MouseEvent) => can && tap(on ? null : l.place ? l.id : (l.from[0] ?? l.id), e.currentTarget as HTMLElement)} role={can ? undefined : 'presentation'}>
+                    <span class="t">{#if l.dd}<small>{tr(l.dd < 0 ? 'travel.ddEve' : 'travel.ddNext', { d: dateOn(d.date, l.dd, lang) })}</small>{/if}{l.t}</span>
+                    <i class="mk" class:pin={!!l.place} class:off={!l.place} aria-hidden="true"></i>
+                    <span class="tx"><span class="nm"><Txt l={l.name} {note} /></span>{@render gloss(l.gloss)}</span>
+                    {#if l.kind === 'stay'}<span class="bed" data-stay>{tr('travel.it.stay')}{#if !l.booked}<b data-unbooked>{tr('travel.it.unbooked')}</b>{/if}</span>{/if}
+                  </svelte:element>
+                  {#each l.subs as s (s.row)}
+                    <div class="row soft sub">
+                      <span class="t">{s.t}</span><i class="mk" aria-hidden="true"></i>
+                      <span class="tx"><span class="nm"><Txt l={s.name} {note} /></span>{@render gloss(s.gloss)}{#if s.note && on}<span class="nt"><Txt l={s.note} {note} /></span>{/if}</span>
+                    </div>
+                  {/each}
+                  {#if on}
+                    {@const fwd = forward(l)}
+                    <div class="more" data-more={l.id}>
+                      {#each l.more as m, i (i)}
+                        <p class="row soft">{#if m.t && fwd[i]}<span class="t">{m.t}</span>{/if}<span class="tx">{#if m.t && !fwd[i]}<span class="lt">{m.t}</span>{' '}{/if}{#if m.text}<Txt l={m.text} {note} />{/if}{#if m.text && m.note}<br />{/if}{#if m.note}<Txt l={m.note} {note} />{/if}</span></p>
+                      {/each}
+                      {#if l.place}{@render gmaps(l.name, l.place)}{/if}
+                    </div>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          {/if}
+          {#each ps as s, i (i)}
+            <div class="sec">
+              {#if s.head}<h3 class="row sh"><span class="tx"><Txt l={s.head} {note} /></span></h3>{/if}
+              <ul class="bul">
+                {#each s.rows as r, j (j)}
+                  {#if r.id && r.place}
+                    <!-- (a plan row on the map: a line, as a row stop's) -->
+                    {@const id = r.id}
+                    {@const on = sel?.id === id}
+                    <li class="line plan" class:on data-line={id} data-selected={on ? '' : undefined}>
+                      <button type="button" class="row ln" data-sfx="page" aria-expanded={on} onclick={(e) => tap(on ? null : id, e.currentTarget)}>
+                        {#if r.t}<span class="t">{r.t}</span>{/if}<i class="mk pin" aria-hidden="true"></i>
+                        <span class="tx"><span class="nm"><Txt l={r.name} {note} /></span>{@render gloss(r.gloss)}{@render gloss(r.note)}</span>
+                      </button>
+                      {#if on}<div class="more" data-more={id}>{@render gmaps(r.name, r.place)}</div>{/if}
+                    </li>
+                  {:else}
+                    <li class="row soft">
+                      {#if r.t}<span class="t">{r.t}</span>{/if}<i class="mk" aria-hidden="true"></i>
+                      <span class="tx"><span class="nm"><Txt l={r.name} {note} /></span>{@render gloss(r.gloss)}{@render gloss(r.note)}</span>
+                    </li>
+                  {/if}
+                {/each}
+              </ul>
+            </div>
+          {/each}
         </div>
       {/if}
-      {#if ls.length}
-        <ol class="lines">
-          {#each ls as l (l.id)}
-            {@const lit = mark?.id === l.id}
-            {@const past = !lit && !!mark?.past(d.n, l.id)}
-            {@const can = l.more.length > 0 || !!l.place || l.subs.some((s) => s.note)}
-            {@const on = sel?.line.id === l.id}
-            <li class="line" class:lit class:past class:on data-line={l.id} data-selected={on ? '' : undefined} data-now={lit ? mark?.state : undefined} aria-current={lit ? 'time' : undefined}>
-              <svelte:element this={can ? 'button' : 'div'} type={can ? 'button' : undefined} class="row ln" class:dd={!!l.dd} data-sfx="page" aria-expanded={can ? on : undefined} onclick={(e: MouseEvent) => can && tap(l, e.currentTarget as HTMLElement)} role={can ? undefined : 'presentation'}>
-                <span class="t">{#if l.dd}<small>{tr(l.dd < 0 ? 'travel.ddEve' : 'travel.ddNext', { d: dateOn(d.date, l.dd, lang) })}</small>{/if}{l.t}</span>
-                <i class="mk" class:pin={!!l.place} class:off={!l.place} aria-hidden="true"></i>
-                <span class="tx"><span class="nm"><Txt l={l.name} {note} /></span>{@render gloss(l.gloss)}</span>
-                {#if l.kind === 'stay'}<span class="bed" data-stay>{tr('travel.it.stay')}{#if !l.booked}<b data-unbooked>{tr('travel.it.unbooked')}</b>{/if}</span>{/if}
-              </svelte:element>
-              {#each l.subs as s (s.row)}
-                <div class="row soft sub">
-                  <span class="t">{s.t}</span><i class="mk" aria-hidden="true"></i>
-                  <span class="tx"><span class="nm"><Txt l={s.name} {note} /></span>{@render gloss(s.gloss)}{#if s.note && on}<span class="nt"><Txt l={s.note} {note} /></span>{/if}</span>
-                </div>
-              {/each}
-              {#if on}
-                {@const fwd = forward(l)}
-                <div class="more" data-more={l.id}>
-                  {#each l.more as m, i (i)}
-                    <p class="row soft">{#if m.t && fwd[i]}<span class="t">{m.t}</span>{/if}<span class="tx">{#if m.t && !fwd[i]}<span class="lt">{m.t}</span>{' '}{/if}{#if m.text}<Txt l={m.text} {note} />{/if}{#if m.text && m.note}<br />{/if}{#if m.note}<Txt l={m.note} {note} />{/if}</span></p>
-                  {/each}
-                  {#if l.place}
-                    <p class="row soft"><span class="tx"><a class="act" data-sfx="open" href={mapsHref(l)} target="_blank" rel="noopener" aria-label="{tr('travel.it.gmaps')} ({tr('travel.opens')})">{tr('travel.it.gmaps')} <Icon name="external-link" size={13} /></a></span></p>
-                  {/if}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {/if}
-      {#each d.sections ?? [] as s, i (i)}
-        {#if s.head}<h3 class="row sh"><span class="tx"><Txt l={s.head} {note} /></span></h3>{/if}
-        <ul class="bul">
-          {#each s.rows as r, j (j)}
-            {@const x = splitText(r.text)}
-            <li class="row soft">
-              {#if r.t}<span class="t">{r.t}</span>{/if}<i class="mk" aria-hidden="true"></i>
-              <span class="tx"><span class="nm"><Txt l={x.name} {note} /></span>{@render gloss(x.gloss)}{@render gloss(r.note)}</span>
-            </li>
-          {/each}
-        </ul>
-      {/each}
     </section>
   {/each}
   {#if trip.foot}<p class="foot"><Txt l={trip.foot} {note} /></p>{/if}
 </div>
 
 <style>
-  /* every row one grid: time | marker | text | tag, edge to edge of the list (a band's colour reaches its sides) */
-  .itin { --pad: 12px; --tc: 44px; --mc: 16px; --lh: 22px; }
+  /* every row one grid: time | marker | text | tag, edge to edge of its day's card (a band's colour reaches its sides) */
+  .itin { --side: 8px; --pad: 12px; --tc: 44px; --mc: 16px; --lh: 22px; }
   .row { display: grid; grid-template-columns: var(--tc) var(--mc) minmax(0, 1fr) auto; column-gap: 8px; align-items: start; margin: 0; padding: 0 var(--pad); }
   .t { grid-column: 1; text-align: right; font: 600 var(--fs-s)/var(--lh) var(--font-num); font-variant-numeric: tabular-nums; color: var(--text-soft); white-space: nowrap; }
   .t small { display: block; font: 700 var(--fs-s)/16px var(--font-ui); }
@@ -292,19 +315,21 @@
   .on .ln .mk.pin::after { content: ''; width: 22px; height: 22px; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--dc) 90%, transparent); background: color-mix(in srgb, var(--dc) 22%, transparent); }
   .on .ln .mk.off::before { width: 11px; height: 11px; border: 2px solid var(--c-ink); opacity: 1; }
 
-  /* a day: its date held at the top of the list while it scrolls (opaque), at the foot of its 44px (the room above it
-     the gap from the day before); its dot on the markers' axis, bigger */
+  /* a day: its date held at the top of the list while it scrolls (opaque, on the page's tan), at the foot of its 44px
+     (the room above it the gap from the day before), its dot on the markers' axis, bigger; then its rows on a light card
+     (the dense card's skin: --card, --r-row, the small lip), a band clipped to its corners */
   .day.lazy { content-visibility: auto; }
+  .rows { margin: 4px var(--side) 0; background: var(--card); border-radius: var(--r-row); box-shadow: var(--sh-lip-s); overflow: clip; }
   /* (the last day tall enough to reach the top: floor()) */
   .day:last-of-type { min-height: var(--list-h, 0px); }
   .dh { position: sticky; top: 0; z-index: 2; margin: 0; background: var(--surface); font: inherit; }
-  .hb { width: 100%; min-height: 44px; align-items: end; padding-bottom: 4px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .hb { width: 100%; min-height: 44px; align-items: end; padding: 0 calc(var(--side) + var(--pad)) 4px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   span.hb { cursor: default; }
   .hb .mk::before { width: 12px; height: 12px; background: var(--dc); opacity: 1; }
   .hb .tx { font: 700 var(--fs-body)/var(--lh) var(--font-num); color: var(--c-ink); }
   .hb .chev { grid-column: 4; align-self: end; margin-bottom: 2px; }
 
-  .tip { margin: 0 var(--pad) 8px; padding: 8px 10px; display: grid; gap: 6px; border-radius: var(--r-chip); background: var(--card); font: 400 var(--fs-s)/1.5 var(--font-body); color: var(--text-soft); }
+  .tip { padding: 10px var(--pad); display: grid; gap: 6px; font: 400 var(--fs-s)/1.5 var(--font-body); color: var(--text-soft); }
   .tip p { margin: 0; }
   .lv { display: flex; align-items: center; gap: 8px; }
   .lv .sticker { text-shadow: none; }
@@ -327,16 +352,28 @@
   .nt { display: block; }
   .sh { padding-top: 8px; padding-bottom: 2px; font: 700 var(--fs-s)/20px var(--font-ui); color: var(--text-soft); }
   .bul:last-child { padding-bottom: 4px; }
+  .sec:first-child .sh { padding-top: 6px; }
+  .sec:first-child .bul:first-child { padding-top: 4px; }
+  .sec:last-child .bul { padding-bottom: 8px; }
+
+  /* a hairline between lines (the dense lists' stitch colour, solid, in from the card's sides), never between a line and
+     its own events and details (one group), nor at a band's edge; one over a plan after the lines, under the day's
+     details */
+  .line, .sec, .lines { position: relative; }
+  :is(.lines > .line + .line, .lines + .sec, .sec + .sec, .tip + .lines, .tip + .sec)::before {
+    content: ''; position: absolute; top: 0; left: var(--pad); right: var(--pad); border-top: 1px solid var(--stitch); pointer-events: none;
+  }
+  :is(.lit, .on) + .line::before, .line:is(.lit, .on)::before { content: none; }
 
   /* gone by: quiet; the line we're heading to: one yuzu band; the selected one: its day's colour, a wash and an edge */
   .past .nm, .past .ln .t { color: var(--text-soft); font-weight: 400; }
-  .lit { background: color-mix(in srgb, var(--c-yuzu) 45%, var(--surface)); }
+  .lit { background: color-mix(in srgb, var(--c-yuzu) 45%, var(--card)); }
   .lit .ln .t { color: var(--c-ink); }
   .lit .ln .nm { font-weight: 700; }
   .lit .ln:active { background: none; }
   /* (the edge darkened toward ink: ≥ 3:1 on the wash and on the yuzu for every day's colour) */
   .on { background: color-mix(in srgb, var(--dc) 12%, var(--card)); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--dc) 70%, var(--c-ink)); }
-  .on.lit { background: color-mix(in srgb, var(--c-yuzu) 45%, var(--surface)); }
+  .on.lit { background: color-mix(in srgb, var(--c-yuzu) 45%, var(--card)); }
   .on .ln .nm { color: var(--text); }
 
   .more { padding-bottom: 8px; }
