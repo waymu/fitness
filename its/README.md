@@ -81,7 +81,7 @@ GitHub drops most scheduled ticks, so three layers keep a runner alive:
   `time_up`, its lease released) while the bot should still run gets its successor from the Worker's alarm at once,
   unless GitHub lists a young run (a schedule tick's is the successor); decided once, no incident (log `its handoff`).
   Any other end (a cancel's `signal`, `worker_lost`, an error) hands off nothing: the watchdog decides 90 s later.
-  The workflow's `handoff` job still runs as well, till it's deleted; it skips when the Worker's run is queued.
+  The workflow dispatches nothing and holds no write permission (its `handoff` job went 12-29).
 - **Alarm + cron**: the DO alarm looks 90 s after the last report (one set sooner is kept: firing early it looks and
   sets the next; it also drains the push outbox); the `*/5 * * * *` cron
   is the backstop. Nothing heard and no run on its way: an incident, a dispatch; backoff 10/20/40/60 min,

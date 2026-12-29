@@ -6,11 +6,12 @@
 # private log is age-encrypted to ITS_LOG_RECIPIENT and uploaded as the only artifact (14 days).
 #
 # Timings (test_remote's workflow test parses this file): no new hold ITS_RUN_MIN after the job started, then main.py's
-# drain (≤ 15 min) and run_end, inside the Run step's timeout, inside the job's. A run lasts ~5.5 h; as it ends it
-# dispatches its successor (the handoff job), unless another run of this workflow is already unfinished. GitHub drops most scheduled ticks, so the schedule is a backstop, and so
-# is the its-bot Worker's watchdog (its/README.md "Watchdog"): it dispatches when no runner reports. The schedule ticks
-# every 30 min, so most ticks find a run in progress: the gate job ends those at once (no pending run for the next tick
-# to cancel), except the tick in the last 30 min of a run, which queues the next run to start the moment this one ends.
+# drain (≤ 15 min) and run_end, inside the Run step's timeout, inside the job's. A run lasts ~5.5 h; its run_end at the
+# deadline has the its-bot Worker dispatch the successor (its/README.md "Watchdog": the handoff), and the Worker's
+# watchdog dispatches whenever no runner reports. This workflow dispatches nothing and has no write permission. GitHub
+# drops most scheduled ticks, so the schedule is a backstop. It ticks every 30 min, so most ticks find a run in
+# progress: the gate job ends those at once (no pending run for the next tick to cancel), except the tick in the last
+# 30 min of a run, which queues the next run to start the moment this one ends.
 # A dispatch (開始's, the handoff's, the watchdog's) always queues: one pending run at most, never two running. The
 # Turnstile is solved by the solver job on Windows beside the run job (Cloudflare refuses this Linux Chrome since
 # 2026-12-18: its/SITE.md §6); its sessions reach the runner through the Worker.
@@ -27,7 +28,6 @@ permissions:
 env:
   ITS_RUN_MIN: 320          # minutes from the job's start to the last new hold
   ITS_SKIP_YOUNGER_MIN: 290 # a scheduled tick skips while another run started less than this ago (ITS_RUN_MIN − 30)
-  ITS_HANDOFF_AFTER_MIN: 60 # a run that ends younger hands off nothing: no dispatch loop (the watchdog backs off)
 
 jobs:
   # No concurrency here: it answers at once while a run holds the group.
@@ -69,8 +69,6 @@ jobs:
       group: its-runner
       cancel-in-progress: false
     environment: its
-    outputs:
-      handoff: ${{ steps.next.outputs.run }}
     env:
       # The site's dates are Tokyo's (book_hotels reads them in Asia/Tokyo anyway; this makes the log's times agree).
       TZ: Asia/Tokyo
@@ -138,21 +136,6 @@ jobs:
         run: |
           deadline=$((START + ITS_RUN_MIN * 60))
           exec python restart.py "$deadline" xvfb-run -a --server-args='-screen 0 1280x1600x24' python main.py --remote --deadline "$deadline"
-
-      # Whether the handoff job dispatches a successor: a run that lasted ITS_HANDOFF_AFTER_MIN, while the bot should
-      # run (the preflight again: paused, MODE off, no dates, restart_cap or no answer write run=0). Not after a cancel: someone
-      # stopped it (or the watchdog, which dispatches itself). A run that died sooner is left to the watchdog.
-      - name: Hand off?
-        id: next
-        if: ${{ !cancelled() && steps.pre.outputs.run == '1' }}
-        working-directory: its/runner
-        env:
-          START: ${{ steps.pre.outputs.start }}
-          ITS_RUNNER_TOKEN: ${{ secrets.ITS_RUNNER_TOKEN }}
-        run: |
-          age=$(( ($(date +%s) - START) / 60 ))
-          if [ "$age" -lt "$ITS_HANDOFF_AFTER_MIN" ]; then echo "handoff: none, the run lasted $age min"; exit 0; fi
-          python3 remote.py preflight || true
 
       # Encryption failure (or no recipient) uploads nothing: the plaintext never leaves the runner.
       - name: Encrypt the private log
@@ -228,39 +211,3 @@ jobs:
         run: |
           deadline=$(( $(date +%s) + (ITS_RUN_MIN + 15) * 60 ))
           ITS_STATE_DIR="$RUNNER_TEMP/its-state" exec python solver.py "$deadline"
-
-  # The successor, dispatched as this run ends: its run job waits in the concurrency group until this one's has ended
-  # (never two runners), then starts. GITHUB_TOKEN's workflow_dispatch does start a run; the write permission on
-  # Actions is this job's alone, never beside the run job's secrets.
-  handoff:
-    needs: run
-    if: ${{ !cancelled() && needs.run.outputs.handoff == '1' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      actions: write
-    steps:
-      # Not when another run of this workflow is unfinished (a tick's, the watchdog's, 開始's: it is the successor, or
-      # its gate is deciding); asked per status, never a page of finished runs. GitHub's ghost is no run: queued 10+ min
-      # with no job, never starting nor cancellable (its/README.md Watchdog). Any failure to ask: dispatch (the
-      # group still queues it).
-      - name: Dispatch the next run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for s in queued pending waiting requested in_progress; do
-            other=$(gh run list -R "$GITHUB_REPOSITORY" -w its-runner.yml -s "$s" -L 5 --json databaseId,createdAt \
-              --jq ".[] | select(.databaseId != $GITHUB_RUN_ID) | [.databaseId, .createdAt] | @tsv" 2>/dev/null) || other=
-            n=0
-            while read -r id created; do
-              [ -n "$id" ] || continue
-              if [ "$s" = queued ] && [ $(( $(date +%s) - $(date -d "$created" +%s) )) -ge 600 ] &&
-                [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=1" --jq .total_count 2>/dev/null)" = 0 ]; then
-                echo "handoff: run $id is GitHub's ghost (queued, no job), not counted"; continue
-              fi
-              n=$((n + 1))
-            done <<< "$other"
-            [ "$n" -eq 0 ] || { echo "handoff: a run is $s already, none dispatched"; exit 0; }
-          done
-          gh workflow run its-runner.yml -R "$GITHUB_REPOSITORY" --ref main
-          echo "handoff: dispatched"

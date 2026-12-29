@@ -89,8 +89,8 @@ age-encrypted to `ITS_LOG_RECIPIENT` and uploaded (14 days): `scripts/fetch-logs
 
 ## The workflow (its-runner.yml)
 
-Starts: the previous run's `handoff` job, 開始, the watchdog, and the `7,37 * * * *` schedule (../README.md
-"Watchdog"). Beside the run job, the `solver` job (Windows, concurrency `its-solver`) mints the sessions: the runner
+Starts: the Worker's handoff at the previous run's deadline (its `run_end` `time_up`), 開始, the watchdog, and the
+`7,37 * * * *` schedule (../README.md "Watchdog"); the workflow itself dispatches nothing. Beside the run job, the `solver` job (Windows, concurrency `its-solver`) mints the sessions: the runner
 (`ITS_SOLVE=remote`) asks for one by reporting `solving` and takes it from `GET /runner/session` (main.py
 `take_session`: no session in SESSION_WAIT_SEC is a failed solve, `no_session`); every session start seeds its curl jar
 with the solving Chrome's cookies (`CALENDAR_COOKIES`: the calendar wants them beside `s=`). The `gate` job ends a scheduled tick while another run younger than `ITS_SKIP_YOUNGER_MIN` (290) is in
