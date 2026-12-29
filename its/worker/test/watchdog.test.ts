@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import example from '../../contract-example.json';
 import { START_GRACE_SEC, type ItsPushPayload, type ItsSettings, type ItsSettingsInput, type ItsStatus } from '../../../app/src/lib/its/contract.ts';
 import type { ItsBot } from '../src/bot.ts';
-import { DISPATCH_URL, UNFINISHED, cancelUrl, runsUrl } from '../src/dispatch.ts';
+import { DISPATCH_URL, GHOST_MS, UNFINISHED, cancelUrl, jobsUrl, runsUrl } from '../src/dispatch.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { silentJobs } from '../src/push.ts';
@@ -293,6 +293,27 @@ describe('bot.ts watch: dispatching a missing runner', () => {
     runs = [{ id: 42, status: 'completed' }];
     at(12);
     expect(await tick()).toBe('dispatch_204');
+  });
+
+  it('GitHub’s ghost (queued GHOST_MS with no job, never cancellable) is no run: dispatched; younger, or with a job, it is one', async () => {
+    const jobs = (n: number) => gh.mockImplementation(async (url: string) =>
+      url.includes('/runs?') ? runsAnswer(url) : url === jobsUrl(42) ? Response.json({ total_count: n, jobs: [] }) : new Response(null, { status: 204 }));
+    const asked = () => gh.mock.calls.filter(([u]) => u === jobsUrl(42)).length;
+    jobs(0);
+    runs = [{ id: 42, status: 'queued', created_at: new Date(NOW + 7 * MIN - GHOST_MS + 1).toISOString() }];
+    at(7);
+    expect(await tick()).toBe('github_run');   // queued under GHOST_MS: not asked, a run on its way
+    expect(asked()).toBe(0);
+    runs = [{ id: 42, status: 'queued', created_at: new Date(NOW - GHOST_MS).toISOString() }];
+    jobs(1);
+    at(8);
+    expect(await tick()).toBe('github_run');   // old, but its job is listed: queued for a machine
+    jobs(0);
+    at(9);
+    expect(await tick()).toBe('dispatch_204');
+    expect([asked(), dispatches()]).toEqual([2, 1]);
+    expect(allLogs()).toContain('its watchdog ghost runs=42');
+    expect(allLogs()).toContain('its watchdog dispatch=204 n=1 failed=0 today=1 incident=120s runs=none');
   });
 
   it('GitHub’s list unreadable (refused, not JSON, no answer): dispatched anyway (the concurrency group queues it)', async () => {

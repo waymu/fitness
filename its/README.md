@@ -86,6 +86,9 @@ GitHub drops most scheduled ticks, so three layers keep a runner alive:
   unfinished); backoff 10/20/40/60 min, `WATCH_DAY_CAP` (12) a day. A hung run (lease expired, 18 min silent) is
   cancelled, then replaced. A settings save that wakes an idle bot (a date added, not stopped) runs that tick at once:
   its answer says `starting`, not `late` from the idle days' last report.
+- **GitHub's ghost**: a run still `queued` 10 min after its creation with no job never starts and can't be cancelled,
+  force-cancelled or deleted (52452283801, 12-29 04:54, a handoff's dispatch). The watchdog (`dispatch.ts` GHOST_MS,
+  log `its watchdog ghost runs=`) and the handoff job don't count it, so it no longer blocks a dispatch.
 - **The push**: one `runner_silent` per phone at 15 min, 2 failed recoveries, the cap, or a 3rd incident in 2 h.
 - Logs: `npx wrangler tail --search "its watchdog"`. Daily counts go to the relay's 03:00 `cron.backup`.
 

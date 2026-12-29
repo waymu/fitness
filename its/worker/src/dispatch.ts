@@ -46,9 +46,30 @@ export async function dispatchRun(token: string | undefined, now: number): Promi
   }
 }
 
-/** A run of the workflow unfinished (in progress, queued, waiting, pending, requested) as `{id, status, ids}` (the
- *  newest; `ids`: that status's newest 5, where the watchdog looks for a hung run); null: none; 'unknown': no answer,
- *  a refusal or another body (the watchdog then dispatches anyway: the concurrency group queues it). Never throws. */
+/** GitHub's ghost: a run still listed `queued` GHOST_MS after its creation, with no job. A real run has its jobs from
+ *  the start (queued for a machine while the account's 20 are busy: 12-16's successor waited 21 min with its jobs
+ *  listed). A ghost never gets one and can't be cancelled, force-cancelled (409 "has not been queued yet") or deleted
+ *  (403): 52452283801, the 12-29 04:54 handoff's dispatch, kept the watchdog at `github_run` with no runner. Not a run:
+ *  unfinishedRun leaves it out (the handoff job in its-runner.yml does the same). */
+export const GHOST_MS = 10 * 60_000;
+export const jobsUrl = (id: number) => `${REPO_URL}/actions/runs/${id}/jobs?per_page=1`;
+
+/** Whether a queued run is GitHub's ghost (GHOST_MS old, no job). No answer: not one (the watchdog waits, as before). */
+async function isGhost(token: string, r: { id?: unknown; created_at?: unknown }): Promise<boolean> {
+  const t = typeof r.created_at === 'string' ? Date.parse(r.created_at) : NaN;
+  if (!(Date.now() - t >= GHOST_MS)) return false;
+  try {
+    const res = await gh(token, jobsUrl(Number(r.id)));
+    return res.ok && ((await res.json()) as { total_count?: unknown }).total_count === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A run of the workflow unfinished (in progress, queued, waiting, pending, requested; GitHub's ghost left out) as
+ *  `{id, status, ids}` (the newest; `ids`: that status's newest 5, where the watchdog looks for a hung run); null: none;
+ *  'unknown': no answer, a refusal or another body (the watchdog then dispatches anyway: the concurrency group queues
+ *  it). Never throws. */
 export async function unfinishedRun(token: string): Promise<{ id: number; status: string; ids: number[] } | null | 'unknown'> {
   for (const status of UNFINISHED) {
     try {
@@ -58,7 +79,16 @@ export async function unfinishedRun(token: string): Promise<{ id: number; status
         console.warn(`its watchdog runs unknown status=${res.status} asked=${status}`);
         return 'unknown';
       }
-      const ids = (body.workflow_runs as { id?: unknown }[]).map((r) => Number(r.id));
+      let runs = body.workflow_runs as { id?: unknown; created_at?: unknown }[];
+      if (status === 'queued') {
+        const ghosts: unknown[] = [];
+        for (const r of runs) if (await isGhost(token, r)) ghosts.push(r.id);
+        if (ghosts.length) {
+          console.log(`its watchdog ghost runs=${ghosts.join(',')}`);
+          runs = runs.filter((r) => !ghosts.includes(r.id));
+        }
+      }
+      const ids = runs.map((r) => Number(r.id));
       if (ids.length) return { id: ids[0], status, ids };
     } catch (e) {
       console.warn(`its watchdog runs unknown err=${errName(e)} asked=${status}`);
