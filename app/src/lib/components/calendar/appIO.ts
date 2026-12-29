@@ -5,6 +5,7 @@ import { calStore as storeAt, type CalIO, type CalIOResult, type CalStore } from
 import { calDataOf } from '#lib/contract/calendar.ts';
 import type { ApiResult } from '#lib/sync/transport.ts';
 import { LIVE } from '#lib/sync/storage.ts';
+import { swallowed } from '#lib/quiet.ts';
 import { getCal, markCal } from './api.ts';
 
 /** A refusal as the board takes it: `cal_mark`'s (bad_request with the reply's error, busy), offline; else busy (tried
@@ -15,14 +16,17 @@ function refused(r: Extract<ApiResult<object>, { ok: false }>): CalIOResult {
   return { ok: false, error: 'busy' };
 }
 
-/** A reply's calendar as the board takes it: `bad` when it isn't one. */
+/** A reply's calendar as the board takes it: busy when an ok reply's isn't one (the relay applied the cells: kept and
+ *  tried again, as the viewer's linkIO does, never dropped), counted `swallow:cal.parse`. */
 const ioOf = (x: unknown): CalIOResult => {
   const data = calDataOf(x);
-  return data ? { ok: true, data } : { ok: false, error: 'bad' };
+  if (data) return { ok: true, data };
+  swallowed('cal.parse');
+  return { ok: false, error: 'busy' };
 };
 
 /** `ongone`: the calendar deleted meanwhile (the board's sync stops; the sheet goes back to its list). */
-export function appIO(id: string, ongone: () => void = () => {}): CalIO {
+export function appIO(id: string, ongone: () => void): CalIO {
   const seen = (r: CalIOResult): CalIOResult => (!r.ok && r.error === 'gone' && ongone(), r);
   return {
     async read() {

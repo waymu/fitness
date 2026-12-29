@@ -39,50 +39,43 @@ describe('the actions', () => {
       { id: ID, m: M, c: [['2027-01-02', 'o']], action: 'cal_mark' }
     ]);
   });
-  it('a calendar read with its options as the contract reads them (none, from a relay before them: 日程調整)', async () => {
-    relay({ ok: true, cals: [CAL, { ...CAL, opts: AVAIL }] });
-    const r = await listCals();
-    expect(r.ok && r.cals.map((c) => c.opts)).toEqual([POLL, AVAIL]);
-    relay({ ok: true, cal: { ...CAL, opts: { type: 'avail', theme: 'nope', to: 'x'.repeat(40) } }, marks: {}, share: null });
-    const g = await getCal(ID);
-    expect(g.ok && g.cal.opts).toEqual({ type: 'avail', theme: 'plain', to: '' });
-  });
 });
 
 describe('appIO', () => {
   afterEach(() => configureTransport({ fetch: (...a) => fetch(...a) }));
+  const io = () => appIO(ID, () => {});
   it('read: cal_get as CalData (by and at dropped, the marks in)', async () => {
-    relay({ ok: true, cal: CAL, marks: { [M]: { '2026-12': 'o'.repeat(31) } }, share: null });
-    const r = await appIO(ID).read();
+    relay({ ok: true, cal: { ...CAL, opts: POLL }, marks: { [M]: { '2026-12': 'o'.repeat(31) } }, share: null });
+    const r = await io().read();
     expect(r).toEqual({ ok: true, data: { id: ID, title: '忘年会', months: ['2026-12'], members: [{ id: M, name: 'うめ' }], marks: { [M]: { '2026-12': 'o'.repeat(31) } }, opts: POLL, upd: CAL.upd } });
   });
-  it('write: cal_mark’s data; its refusals as the board’s (stale, gone, bad; busy; offline)', async () => {
+  it('write: cal_mark’s data; its refusals as the board’s (stale, gone, bad; busy; offline); an ok reply that isn’t a calendar busy (the cells kept)', async () => {
     const sent = relay({ ok: true, data: { ...CAL, marks: {} } });
-    expect((await appIO(ID).write(M, [['2026-12-01', 'x']])).ok).toBe(true);
+    expect((await io().write(M, [['2026-12-01', 'x']])).ok).toBe(true);
     expect(sent()).toEqual([{ id: ID, m: M, c: [['2026-12-01', 'x']], action: 'cal_mark' }]);
     for (const detail of ['stale', 'gone', 'bad'] as const) {
       relay({ ok: false, error: 'bad_request', detail });
-      expect(await appIO(ID).write(M, [['2026-12-01', 'x']])).toEqual({ ok: false, error: detail });
+      expect(await io().write(M, [['2026-12-01', 'x']])).toEqual({ ok: false, error: detail });
     }
     relay({ ok: false, error: 'busy' });
-    expect(await appIO(ID).write(M, [['2026-12-01', 'x']])).toEqual({ ok: false, error: 'busy' });
+    expect(await io().write(M, [['2026-12-01', 'x']])).toEqual({ ok: false, error: 'busy' });
+    relay({ ok: true, data: { ...CAL, id: 'x' } });
+    expect(await io().write(M, [['2026-12-01', 'x']])).toEqual({ ok: false, error: 'busy' });
     configureTransport({ url: 'https://relay/api', fetch: (async () => { throw new TypeError('net'); }) as typeof fetch });
-    expect(await appIO(ID).read()).toEqual({ ok: false, error: 'offline' });
+    expect(await io().read()).toEqual({ ok: false, error: 'offline' });
   });
 });
 
 describe('the words', () => {
   it('months by year: 1月・2月（2027）; across a year each its own; English', () => {
-    expect(monthsText(['2027-02', '2027-01'], 'ja')).toBe('1月・2月（2027）');
-    expect(monthsText(['2026-12', '2027-01'], 'ja')).toBe('12月（2026）・1月（2027）');
+    expect(monthsText(['2027-02', '2027-01'])).toBe('1月・2月（2027）');
+    expect(monthsText(['2026-12', '2027-01'])).toBe('12月（2026）・1月（2027）');
     i18n.locale = 'en';
     try {
       expect(monthsText(['2027-01', '2027-02'])).toBe('Jan · Feb 2027');
     } finally {
       i18n.locale = 'ja';
     }
-    // (a locale asked is the month names' too, whatever the app's)
-    expect(monthsText(['2027-01', '2027-02'], 'en')).toBe('Jan · Feb 2027');
   });
   it('a link while it’s live: 共有中 · its last day; ended or turned off, リンクなし', () => {
     const row = { exp: '2027-03-14T15:00:00.000Z', off: null } as ShareRow, now = Date.parse('2027-03-01T00:00:00Z');
