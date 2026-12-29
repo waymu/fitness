@@ -18,6 +18,7 @@
   import { dayKey, minuteNow } from '#lib/time/clock.ts';
   import Phrases from '#lib/components/ui/Phrases.svelte';
   import FishSea from './FishSea.svelte';
+  import { SAND, paintSea } from './sea.ts';
 
   type FishKit = typeof import('#lib/calendar/fish.ts');
   let { sync, fish = null }: { sync: CalSync; fish?: FishKit | null } = $props();
@@ -46,16 +47,7 @@
   }
 
   // (the browser's bar and the page round the board in the month's colours, as ume's page set them; put back on leaving)
-  $effect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'), root = document.documentElement;
-    const was = { theme: meta?.content, bg: root.style.background };
-    if (meta) meta.content = seaOf(month)[0];
-    root.style.background = fish ? '#f4e3b5' : seaOf(month)[3];
-    return () => {
-      if (meta && was.theme) meta.content = was.theme;
-      root.style.background = was.bg;
-    };
-  });
+  $effect(() => paintSea(month, fish ? SAND : seaOf(month)[3]));
 </script>
 
 {#snippet flower(i: number)}

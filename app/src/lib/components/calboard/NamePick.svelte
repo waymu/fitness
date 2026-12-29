@@ -42,7 +42,7 @@
     <ul class="list">
       {#each hits as m (m.id)}
         {@const done = rowMarked(data.marks[m.id])}
-        <li><button type="button" class="row" aria-pressed={me === m.id} data-cal-name={m.id} data-sfx="tick" onclick={() => pick(m.id)}>
+        <li><button type="button" class="row" aria-current={me === m.id || undefined} data-cal-name={m.id} data-sfx="tick" onclick={() => pick(m.id)}>
           <span class="nm">{m.name}</span><span class="st" class:done data-cal-answered={done ? 'yes' : 'no'}>{t(done ? 'calboard.pick.done' : 'calboard.none')}</span><span class="ck">{#if me === m.id}<Icon name="check" size={20} />{/if}</span>
         </button></li>
       {:else}
@@ -61,7 +61,7 @@
   .row:active { background: var(--hl); }
   .view { border-radius: var(--r-row); box-shadow: var(--sh-lip-s); color: var(--text-soft); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .st { flex: none; font: 600 var(--fs-s)/1 var(--font-ui); color: var(--text-soft); }
+  .st { flex: none; font: 500 var(--fs-s)/1 var(--font-ui); color: var(--text-soft); }
   .st.done { font-weight: 700; color: var(--leaf-text); }
   .ck { flex: none; width: 20px; display: flex; color: var(--leaf-text); }
   .search { position: sticky; top: 64px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--r-row); background: var(--card); box-shadow: inset 0 0 0 2px var(--edge); color: var(--text-soft); }

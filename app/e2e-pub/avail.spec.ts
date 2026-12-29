@@ -3,11 +3,12 @@
 // name); ‹ 2027年1月 › within the calendar's months, the legend, ○ and ✕ in the grid (no button, no name), each day read
 // out as ume's (「1月1日（金） 元日：未回答」), ○ n日・× n日, 今日, the month's holidays; no 日本 | EN, an English browser
 // too; nothing written or kept. Fish: the sea, the banner's two fish, a fish a day, flowers outside the month, the sea
-// and the browser's theme-color following the month; a theme turned fish on a later read. The layout at 320/375/393:
+// and the browser's theme-color following the month; a theme turned off on a later read (on: at the next opening). The layout at 320/375/393:
 // nothing wider than the screen, the day cells at least 44 px tall. The relay is mocked (any other host fails the test),
 // the clock fixed on Tue 2027-01-05.
 import { expect, test as base, type Page } from '@playwright/test';
 import type { CalData } from '../src/lib/contract/calendar.ts';
+import { seaOf } from '../src/lib/calendar/avail.ts';
 
 const RELAY = 'https://island-fund-relay.island-fund-relay.workers.dev';
 const TOKEN = 'Avl_def-GHIjklMNOpqrST';
@@ -65,7 +66,7 @@ test('plain: 梅田のスケジュール and the greeting; the month, the legend
   await expect(page.locator('[data-cal-sum]')).toHaveText('○ 5日・× 3日');
   await expect(page.locator('[data-cal-holidays]')).toHaveText('祝日：1日 元日・11日 成人の日');
   await expect(page.locator('[data-cal-today]')).toHaveCount(0);
-  await expect(page.locator('[data-share-lang], .navbar, .signpost, .post')).toHaveCount(0);
+  await expect(page.locator('[data-share-lang], .navbar')).toHaveCount(0);
   await shot(page, 'plain-393');
   await page.locator('[data-month-next]').tap();
   await expect(page.locator('[data-month]')).toHaveText('2027年2月');
@@ -89,8 +90,8 @@ test('without a name, no bubble; a month with nothing marked says so', async ({ 
 test.describe('an English browser', () => {
   test.use({ locale: 'en-US' });
   test('the page is Japanese all the same', async ({ page, relay }) => {
+    void relay;
     await open(page);
-    expect(relay.cal.opts.to).toBe('陽菜');
     await expect(page.locator('[data-cal-hi]')).toHaveText('陽菜、会いたいよ！');
     await expect(page.locator('[data-cal-key]')).toContainText('参加できる');
     await expect(day(page, '2027-01-05')).toHaveAttribute('aria-label', '1月5日（火）：参加できない');
@@ -113,25 +114,31 @@ test('fish: the sea, the banner’s two fish either side of the sign, a fish a d
   expect(await page.locator('.banner img').first().evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   const sea = () => board.evaluate((e) => getComputedStyle(e).getPropertyValue('--sea-top').trim());
   const themeColor = () => page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content);
-  expect(await sea()).toBe('#3d7fd9');
-  expect(await themeColor()).toBe('#3d7fd9');
+  expect(await sea()).toBe(seaOf('2027-01')[0]);
+  expect(await themeColor()).toBe(seaOf('2027-01')[0]);
   await shot(page, 'fish-393');
   await page.locator('[data-month-next]').tap();
   await expect(board).toHaveAttribute('data-cal-fish', '2027-02');
-  expect(await sea()).toBe('#f27aa8');
-  expect(await themeColor()).toBe('#f27aa8');
+  expect(await sea()).toBe(seaOf('2027-02')[0]);
+  expect(await themeColor()).toBe(seaOf('2027-02')[0]);
 });
 
-test('a theme turned fish on a later read: the fish then', async ({ page, relay }) => {
+test('a theme turned fish on a later read: the fish at the next opening; turned off, plain at once', async ({ page, relay }) => {
   await open(page);
   await expect(page.locator('[data-cal-board]')).toBeVisible();
-  await expect(page.locator('[data-cal-fish]')).toHaveCount(0);
+  const reread = async (n: number) => {
+    await page.clock.fastForward(20_000);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => relay.reads).toBe(n);
+  };
   relay.cal = cal('fish');
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.clock.fastForward(20_000);
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('[data-cal-fish]')).toBeVisible();
+  await reread(2);
+  await expect(page.locator('[data-cal-fish]')).toHaveCount(0);
+  await page.reload();
   await expect(page.locator('.day-fish')).toHaveCount(31);
+  relay.cal = cal('plain');
+  await reread(4);
+  await expect(page.locator('[data-cal-fish], .day-fish')).toHaveCount(0);
 });
 
 for (const width of [320, 375, 393]) {

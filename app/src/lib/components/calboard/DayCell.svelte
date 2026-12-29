@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A day on the board (docs/calendar.md "The board"): a button, its day number top-left (土 sky, 日・祝 coral, today
-  // ringed), and the day's answers. Results: with a few members (`people`, NAMED_MAX at most), a line each under the
+  // A day on a board (docs/calendar.md "The board"; 空き予定's too, input only): a button, its day number top-left (土
+  // sky, 日・祝 coral, today ringed), and the day's answers. Results: with a few members (`people`, NAMED_MAX at most), a line each under the
   // number, their mark then their short name (未入力 a soft dash), in the members' order, so a week reads across a line;
   // with more, the ○ count in the middle (◎ when everyone answered ○; a soft 0 when some answered and none can; blank
   // when nobody answered). Either way the cell tinted in three steps of the ○ share, and a 候補日 (`best`) ringed in
@@ -14,8 +14,14 @@
   import Mark from './Mark.svelte';
 
   interface Person { name: string; v: CalMark | '' }
-  interface Props { date: string; today: string; mode: 'input' | 'results'; tally: DayTally; mine: CalMark | ''; people: readonly Person[] | null; best: boolean; fish: string | null; label: string; onclick: () => void }
-  let { date, today, mode, tally, mine, people, best, fish, label, onclick }: Props = $props();
+  interface Props {
+    date: string; today: string; mode: 'input' | 'results'; mine: CalMark | ''; label: string; onclick: () => void;
+    /** Results only: the day's counts, the few members' lines, a 候補日. */
+    tally?: DayTally; people?: readonly Person[] | null; best?: boolean;
+    fish?: string | null;
+  }
+  const NONE: DayTally = { o: 0, a: 0, x: 0, none: 0 };
+  let { date, today, mode, mine, label, onclick, tally = NONE, people = null, best = false, fish = null }: Props = $props();
   const past = $derived(date < today);
   const answered = $derived(tally.o + tally.a + tally.x > 0);
   const tint = $derived(mode === 'results' && !past && tally.o ? tintOf(tally) : 0);
@@ -43,7 +49,7 @@
     display: flex; align-items: center; justify-content: center;
     border-radius: 10px; background: var(--card); color: var(--text); cursor: pointer; overflow: hidden;
     font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
-    transition: background-color 120ms;
+    transition: background-color var(--dur-quick);
   }
   .day[data-tint='1'], .day[data-mine='o'] { background: color-mix(in srgb, var(--c-leaf) 16%, var(--card)); }
   .day[data-tint='2'] { background: color-mix(in srgb, var(--c-leaf) 28%, var(--card)); }
@@ -53,7 +59,7 @@
   .day.past { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-edge) 14%, transparent); }
   /* (候補日: a gold ring round the cell and its number on a gold pill, apart from today's thin ring and the tint) */
   .day[data-best] { box-shadow: inset 0 0 0 2.5px var(--c-yuzu-lip); }
-  .n { position: absolute; top: 4px; left: 4px; min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box; border-radius: 10px;
+  .n { position: absolute; top: 4px; left: 4px; min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box; border-radius: var(--r-pill);
     display: grid; place-items: center; font: 600 var(--fs-s)/1 var(--font-num); color: var(--text-soft); }
   .sat .n { color: var(--sky-text); }
   .red .n { color: var(--coral-text); }
@@ -68,6 +74,7 @@
   [data-mine='o'] .mark { color: var(--leaf-text); }
   [data-mine='a'] .mark { color: var(--gold-text); }
   [data-mine='x'] .mark { color: var(--text-soft); }
+  .past .mark { opacity: .6; }
   /* (a few members: a 13 px line each under the number, the mark first so the marks line up; a name cut, never the mark) */
   .named { padding: 24px 2px 0 4px; align-items: flex-start; justify-content: flex-start; }
   .ppl { display: grid; width: 100%; min-width: 0; }
@@ -78,7 +85,7 @@
   [data-v='o'] .pm { color: var(--leaf-text); }
   [data-v='a'] .pm { color: var(--gold-text); }
   [data-v='x'] .pm, [data-v='none'] { color: var(--text-soft); }
-  [data-v='none'] .pn { font-weight: 600; }
+  [data-v='none'] .pn { font-weight: 500; }
   .past .p { opacity: .6; }
   .fish { position: absolute; top: 2px; right: 2px; display: block; width: min(38%, 20px); height: auto; aspect-ratio: 120 / 136; pointer-events: none; }
   .past .fish { opacity: .6; }

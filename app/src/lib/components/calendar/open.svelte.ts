@@ -3,5 +3,3 @@
 import { lazySheet } from '#lib/ui-state/lazySheet.svelte.ts';
 
 export const calendarSheet = lazySheet(() => import('./CalendarSheet.svelte'));
-
-export const openCalendars = (): void => calendarSheet.show();

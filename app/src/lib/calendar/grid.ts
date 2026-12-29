@@ -7,7 +7,7 @@ import { jpHoliday } from './jpHolidays.ts';
 export const calWeeks = (month: string): (string | null)[][] => monthWeeks(month).map((w) => w.map((d) => (d.inMonth ? d.date : null)));
 
 /** The month the board opens on: today's when it's chosen, else the first chosen one after today, else the last. */
-export function firstMonth(months: readonly string[], today: string): string {
+function firstMonth(months: readonly string[], today: string): string {
   const now = today.slice(0, 7);
   return months.find((m) => m >= now) ?? months[months.length - 1];
 }

@@ -12,8 +12,12 @@
 //   - Offline: retried after 5 s, 15 s and 60 s, then only at online / focus / shown or a tap; busy: `failed`
 //     (もう一度), retried once after 60 s; gone: pending dropped (the host shows its card: its CalIO sees the reply);
 //     stale: read again once (nothing sent meanwhile), the cells whose member or date went dropped, the rest sent again
-//     (a second stale for the same cells is bad); bad: those cells dropped, status `failed`. None of them loops, and a
-//     retry's timer never runs hidden (owed, set again when shown): a forgotten tab sends a handful at most.
+//     (a second stale for the same cells, once that read has landed, is bad); bad: those cells dropped, status
+//     `failed` (kept through the sends after it till a tap or もう一度; the drop counted: quiet.ts swallowed). None of
+//     them loops, and a retry's timer never runs hidden (owed, set again when shown): a forgotten tab sends a handful at
+//     most. A board ended (gone, disposed) takes no tap.
+//   - A keepalive the relay took: its cells are folded into the calendar shown (its reply may be older than a write's
+//     that landed since: never adopted whole).
 //   - Read again (refresh) on visible / pageshow / focus / online at most every 15 s, and every 60 s while visible and
 //     touched in the last 3 minutes; a write's reply counts as a read. Never while a write is pending or in flight; a
 //     read older than a write's reply is dropped.
@@ -21,7 +25,8 @@
 import { CAL_CELLS_MAX, calDates, inCalRange, markAt, withCells, type CalCell, type CalData, type CalMark } from '#lib/contract/calendar.ts';
 import { isRec } from '#lib/contract/guards.ts';
 import { localKV, readJson, remove, writeJson } from '#lib/sync/storage.ts';
-import { onReturn } from '#lib/onReturn.ts';
+import { onHidden, onReturn } from '#lib/onReturn.ts';
+import { swallowed } from '#lib/quiet.ts';
 import { dayCol } from './grid.ts';
 
 export type CalIOResult = { ok: true; data: CalData } | { ok: false; error: 'gone' | 'busy' | 'stale' | 'bad' | 'offline' };
@@ -30,7 +35,7 @@ export interface CalIO {
   read(): Promise<CalIOResult>;
   write(m: string, cells: CalCell[], keepalive?: boolean): Promise<CalIOResult>;
 }
-/** What is kept between visits: the name picked (null: 見るだけ) and its unsent cells; `others`, the unsent cells of a
+/** What is kept between visits: the name picked (null: none, only looking) and its unsent cells; `others`, the unsent cells of a
  *  name switched from. */
 export interface CalSaved { me: string | null; pending: Record<string /*date*/, CalMark | ''>; others?: Record<string /*member*/, Record<string, CalMark | ''>> }
 export interface CalStore { load(): CalSaved | null; save(s: CalSaved): void }
@@ -48,7 +53,7 @@ export interface CalSync {
   setMe(id: string | null): void; edit(): void; done(): void;
   tap(date: string): void; set(date: string, v: CalMark | ''): void;
   fill(kind: CalFill, month: string): void; undo(): void;
-  refresh(): Promise<void>; retry(): void; dispose(): void;
+  retry(): void; dispose(): void;
   /** A read made elsewhere (the app's sheet's own cal_get): shown as a refresh's would be, no read of its own. */
   adopt(data: CalData): void;
 }
@@ -148,7 +153,7 @@ class Sync implements CalSync {
   }
 
   setMe(id: string | null): void {
-    if (id !== null && !this.#server.members.some((x) => x.id === id)) return;
+    if (this.#gone || (id !== null && !this.#server.members.some((x) => x.id === id))) return;
     const was = this.#me;
     this.#me = id;
     this.#mode = id ? 'input' : 'results';
@@ -210,7 +215,7 @@ class Sync implements CalSync {
     if (u) this.#put(u.m, u.cells);
   }
 
-  async refresh(): Promise<void> {
+  async #refresh(): Promise<void> {
     if (this.#gone || this.#flight || this.#kept.size || this.#reading || this.unsent) return;
     const seq = ++this.#seq;
     this.#read = Date.now();
@@ -221,11 +226,7 @@ class Sync implements CalSync {
   }
 
   adopt(data: CalData): void {
-    if (this.#gone) return;
-    // (any read still out is older: dropped)
-    this.#seq++;
-    this.#read = Date.now();
-    this.#adopt(data);
+    if (!this.#gone) this.#adopt(data);
   }
 
   retry(): void {
@@ -236,7 +237,7 @@ class Sync implements CalSync {
     this.#owed = 0;
     if (this.#status === 'failed') this.#status = this.unsent ? 'saving' : 'idle';
     if (this.unsent) void this.#out();
-    else void this.refresh();
+    else void this.#refresh();
   }
 
   /** The board closed: the cells still unsent (a batch in its 1.2 s wait too) go as keepalive writes; then nothing. */
@@ -252,6 +253,7 @@ class Sync implements CalSync {
   // ---- pending and sending
 
   #put(m: string, cells: readonly CalCell[]) {
+    if (this.#gone) return;
     let c = this.#pend.get(m);
     if (!c) this.#pend.set(m, (c = new Map()));
     for (const [d, v] of cells) c.set(d, v);
@@ -267,13 +269,14 @@ class Sync implements CalSync {
   async #out(): Promise<void> {
     this.#clear('send');
     if (this.#flight || this.#kept.size || this.#reading || this.#gone) return;
-    const m = [...this.#pend.keys()].find((k) => k !== this.#me) ?? (this.#me && this.#pend.has(this.#me) ? this.#me : null);
+    const keys = [...this.#pend.keys()], m = keys.find((k) => k !== this.#me) ?? keys[0];
     if (!m) return;
     this.#clear('retry');
     this.#owed = 0;
     const cells: Cells = new Map([...this.#pend.get(m)!].slice(0, CAL_CELLS_MAX));
     this.#flight = { m, cells };
-    if (this.#status !== 'offline') this.#status = 'saving';
+    // (offline stays said till a send lands; failed, till a tap or もう一度)
+    if (this.#status !== 'offline' && this.#status !== 'failed') this.#status = 'saving';
     const r = await this.#io.write(m, [...cells]);
     this.#flight = null;
     if (this.#gone) return r.ok ? this.#forget(m, cells) : undefined;
@@ -285,26 +288,26 @@ class Sync implements CalSync {
       if (this.#busied) ((this.#busied = false), (this.#status = 'saving'));
       this.#settle(m, cells);
       this.#adopt(r.data);
-      this.#read = Date.now();
       this.#armPoll();
       return this.#next();
     }
     if (r.error === 'stale') {
       const keys = [...cells.keys()].map((d) => `${m} ${d}`);
       if (!keys.some((k) => this.#staled.has(k))) {
-        for (const k of keys) this.#staled.add(k);
         this.#reading = true;
         const rr = await this.#io.read();
         this.#reading = false;
         if (this.#gone) return;
         this.#seq++;
+        // (no answer: the cells kept, the read still owed them)
         if (!rr.ok) return this.#fail(rr.error);
+        for (const k of keys) this.#staled.add(k);
         this.#adopt(rr.data);
-        this.#read = Date.now();
         return this.#next();
       }
     } else if (r.error !== 'bad') return this.#fail(r.error);
     // bad, or stale twice: those cells dropped
+    swallowed(r.error === 'bad' ? 'cal.bad' : 'cal.stale');
     this.#settle(m, cells);
     this.#status = 'failed';
     this.#next();
@@ -341,21 +344,25 @@ class Sync implements CalSync {
     this.#save();
   }
 
-  /** A calendar read (or a write's reply): shown; the pending cells of a member or a month that went dropped, the
-   *  name too when it went (back to 見るだけ). */
+  /** A calendar read (or a write's reply): shown, and the read time (any read still out is older: dropped); the
+   *  pending cells of a member or a month that went dropped, the name too when it went (back to none); the store
+   *  written only then. */
   #adopt(d: CalData) {
     this.#server = d;
+    this.#seq++;
+    this.#read = Date.now();
+    const was = this.unsent, me = this.#me;
     for (const [m, c] of this.#pend) {
       if (!d.members.some((x) => x.id === m)) this.#pend.delete(m);
       else for (const day of c.keys()) if (!inCalRange(d.months, day)) c.delete(day);
       if (!c.size) this.#pend.delete(m);
     }
-    if (this.#me && !d.members.some((x) => x.id === this.#me)) {
+    if (me && !d.members.some((x) => x.id === me)) {
       this.#me = null;
       this.#mode = 'results';
     }
     this.#ver++;
-    this.#save();
+    if (this.unsent !== was || this.#me !== me) this.#save();
   }
 
   /** The link went (gone): nothing more is sent or read. */
@@ -419,7 +426,10 @@ class Sync implements CalSync {
           for (const d of chunk.keys()) k?.delete(d);
           if (!k?.size) this.#kept.delete(m);
           if (this.#gone) return r.ok ? this.#forget(m, chunk) : undefined;
-          if (r.ok) this.#settle(m, chunk);
+          if (r.ok) {
+            this.#server = overlay(this.#server, new Map([[m, chunk]]));
+            this.#settle(m, chunk);
+          }
           // (stale, bad: the cells kept, the next send's reply says what to do)
           else if (r.error !== 'stale' && r.error !== 'bad') return this.#fail(r.error);
           if (!this.#kept.size) this.#next();
@@ -434,17 +444,17 @@ class Sync implements CalSync {
     if (hidden() || this.#gone) return;
     if (this.#status === 'offline' && this.unsent) void this.#out();
     else if (this.#owed && !this.#timer.retry) this.#later(this.#owed);
-    if (Date.now() - this.#read >= WAKE_GAP_MS) void this.refresh();
+    if (Date.now() - this.#read >= WAKE_GAP_MS) void this.#refresh();
     this.#armPoll();
   };
 
-  /** Hidden: the keepalive, no timer; back (shown, pageshow, focus, online: onReturn.ts): #wake. */
+  /** Hidden or left (onHidden: hidden, pagehide): the keepalive, no timer; back (shown, pageshow, focus, online:
+   *  onReturn.ts): #wake. */
   #listen() {
     if (typeof document === 'undefined') return;
-    const hide = () => hidden() && (this.#keepalive(), this.#clear('poll'), this.#clear('retry'));
-    document.addEventListener('visibilitychange', hide);
+    const off = onHidden(() => (this.#keepalive(), this.#clear('poll'), this.#clear('retry')));
     const back = onReturn(this.#wake, { focus: true });
-    this.#off = () => (document.removeEventListener('visibilitychange', hide), back());
+    this.#off = () => (off(), back());
   }
 
   #touch() {
@@ -459,7 +469,7 @@ class Sync implements CalSync {
     if (this.#gone || hidden() || Date.now() - this.#touched >= IDLE_MS) return;
     this.#timer.poll = setTimeout(() => {
       this.#timer.poll = null;
-      void this.refresh();
+      void this.#refresh();
       this.#armPoll();
     }, POLL_MS);
   }

@@ -68,6 +68,9 @@ export const daysMarked = (row: CalRow | undefined): number => Object.values(row
 /** A member has marked a day at least. */
 export const rowMarked = (row: CalRow | undefined): boolean => daysMarked(row) > 0;
 
+/** A mark's word as the boards say it (未入力 none): a cell's label, the key. */
+export const markWord = (v: CalMark | ''): string => t(v ? `calboard.mark.${v}` : 'calboard.mark.none');
+
 /** A member's mark on a day ('' none). */
 export const myMark = (data: CalData, id: string | null, date: string): CalMark | '' => (id ? markAt(data.marks[id] ?? {}, date) : '');
 

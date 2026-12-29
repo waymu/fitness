@@ -27,7 +27,7 @@
   import { botTabs, botsSheet } from '../bots/open.svelte.ts';
   import { moneySheet } from '../finance/open.svelte.ts';
   import { openShares } from '../shares/open.svelte.ts';
-  import { openCalendars } from '../calendar/open.svelte.ts';
+  import { calendarSheet } from '../calendar/open.svelte.ts';
   import { refresh, worstOf } from '../bots/summary.svelte.ts';
   import StatusDot from '../bots/StatusDot.svelte';
   import { week } from '#lib/store/week.svelte.ts';
@@ -123,7 +123,7 @@
   /** Each tile's sheet (its chunk is named by its id; ベル's is the panel's; 設定's is the page's own, no chunk). */
   const OPEN: Record<MenuItem, () => void> = {
     todo: () => todoSheet.show(), english: () => english.show(), bells: () => onbells?.(), travel: () => travelSheet.show(), places: () => placesSheet.show(),
-    hiking: openTrails, wedding: () => weddingSheet.show(), bots: () => botsSheet.show(), money: () => moneySheet.show(), calendar: openCalendars, shares: () => openShares(), settings: () => onsettings?.()
+    hiking: openTrails, wedding: () => weddingSheet.show(), bots: () => botsSheet.show(), money: () => moneySheet.show(), calendar: () => calendarSheet.show(), shares: () => openShares(), settings: () => onsettings?.()
   };
   const CHUNK: Partial<Record<MenuItem, SheetChunk>> = { todo: 'todo', english: 'english', bells: 'panel', travel: 'travel', places: 'places', hiking: 'hiking', wedding: 'wedding', bots: 'bots', money: 'money', calendar: 'calendar', shares: 'shares' };
 

@@ -14,7 +14,7 @@
     <button type="button" class="btn" aria-haspopup="dialog" data-cal-pick data-sfx="tick" onclick={onpick}>{t('calboard.pick')}</button>
   {:else}
     <button type="button" class="me" aria-haspopup="dialog" aria-label={t('calboard.who', { name })} data-cal-me data-sfx="tick" onclick={onpick}>
-      <span class="nm">{#if input}<small aria-hidden="true">{t('calboard.marking')}</small>{/if}<b>{name}</b></span><i aria-hidden="true">▾</i>
+      <span class="nm">{#if input}<small aria-hidden="true">{t('calboard.marking')}</small>{/if}<b>{name}</b></span><span class="chev down" aria-hidden="true"></span>
     </button>
     <button type="button" class="btn small go" class:paper={!input && marked} data-cal-done={input || undefined} data-cal-edit={input ? undefined : marked ? 'change' : 'new'}
       data-sfx={input ? 'confirm' : 'tick'} onclick={input ? ondone : onedit}>{t(input ? 'calboard.done' : marked ? 'calboard.change' : 'calboard.edit')}</button>
@@ -33,7 +33,6 @@
   .nm > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nm b { font-weight: inherit; }
   .nm small { font: 600 var(--fs-s)/1.1 var(--font-ui); color: var(--text-soft); }
-  .me i { flex: none; font-style: normal; color: var(--text-soft); }
   .me:active { box-shadow: var(--sh-ctl-s-press); transform: translateY(2px); }
   /* (the slot one width whatever it says: entering and leaving from the same place) */
   .go { flex: none; min-width: 112px; padding: 0 14px; white-space: nowrap; }

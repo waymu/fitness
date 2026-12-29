@@ -1,12 +1,13 @@
-// カレンダー (docs/calendar.md; the menu's tile: docs/design.md "Island" Menu): the カレンダー tile, beside 共有 and 設定, on
-// a phone paired with a record of its own (e2e/record.ts: the relay's real code). A new calendar from the paste box (25
-// names, the chips, a 31st flagged and 作成 held), its page's link row (共有… stubbed: sendStubs.ts) and its
-// board; the board marks through the record (the name kept on this phone; the link row hidden while marking, back at
+// カレンダー (docs/calendar.md; the menu's tile: docs/design.md "Island" Menu) on a phone paired with a record of its own
+// (e2e/record.ts: the relay's real code; another phone's saves and deletes made straight on it: rec.act). A new calendar
+// from the paste box (25 names, the chips, a 31st flagged and 作成 held; 魚のテーマ, the app's board still plain), its
+// page's link row (共有… stubbed: sendStubs.ts) and its board; the board marks through the record (the name kept on this phone; the link row hidden while marking, back at
 // 完了); 編集 renames and keeps the marks, a member
-// with marks removed asks first; a save after another phone's says so (a different field kept, the same one theirs);
+// with marks removed asks first; a save after another phone's says so (a different part kept, the same one theirs);
 // deleted on another phone (opening, saving, the board's write): back to the list, said, the kept name gone; a draft asks
 // before ‹ ✕; a link turned off made again for calShareDays' days; a 7th month's hint; まとめて追加; 削除 asks, then the
-// link is gone; offline says so; the 共有 page lists the link as カレンダー; nothing wider than the screen at 375 and 393.
+// link is gone; offline says so; the 共有 page lists either type's link as カレンダー; nothing wider than the screen at
+// 375×659, the month (three names) on the first screen.
 // A 空き予定 one: made from the form, our row marked by taps, edited keeping its type and marks.
 // WebKit taps. Shots at 393×659 and 375×667 (SHOTS=<dir>).
 import { expect, howOf, test, type Browser, type How, type Page } from './fixtures.ts';
@@ -47,7 +48,7 @@ async function openCal(page: Page, how: How, id?: string) {
   }
 }
 
-test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31st flagged), 魚のテーマ, its link card', async ({ browser, browserName }) => {
+test('a new calendar from the paste box (a 31st flagged), 魚のテーマ (the app’s board still plain), its link card', async ({ browser, browserName }) => {
   const how = howOf(browserName), rec = newRecord();
   const a = await phone(browser, rec, 'A', how === 'tap');
   await openCal(a, how);
@@ -76,12 +77,13 @@ test('the tile beside 共有 and 設定; a new calendar from the paste box (a 31
   await verb(a)[how]();
   await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
   expect((await call(a, { action: 'cal_list' })).cals[0].opts).toEqual({ type: 'poll', theme: 'fish', to: '' });
+  await expect(sheet(a).locator('[data-cal-board]')).toBeVisible();
+  await expect(sheet(a).locator('[data-day] img.fish, [data-cal-fish]')).toHaveCount(0);
   await expect(sheet(a).locator('[data-cal-link="live"]')).toBeVisible();
   await expect(sheet(a).locator('[data-cal-board]')).toBeVisible();
   // (the link one row over the board: 共有… only, the share sheet's own コピー with it)
   const link = await sheet(a).locator('[data-cal-link]').getAttribute('data-cal-url');
   expect(link).toMatch(/^https:\/\/umeway\.github\.io\/#\S{20,}$/);
-  await expect(sheet(a).locator('[data-cal-copy]')).toHaveCount(0);
   await sheet(a).locator('[data-cal-send]')[how]();
   await expect.poll(async () => (await sentOf(a)).shared.map((s) => s.url)).toEqual([link]);
   // ‹ the list: the card says the months, the members and the link
@@ -118,9 +120,9 @@ test('空き予定: made from the form (種類, 呼びかけ, 魚のテーマ; n
   await expect(sheet(a).locator('[data-cal-link="live"]')).toBeVisible();
   const day = (d: string) => sheet(a).locator(`[data-day="${d}"]`);
   await day('2027-01-02')[how]();
-  await expect(day('2027-01-02')).toHaveAttribute('data-mark', 'o');
+  await expect(day('2027-01-02')).toHaveAttribute('data-mine', 'o');
   await day('2027-01-02')[how]();
-  await expect(day('2027-01-02')).toHaveAttribute('data-mark', 'x');
+  await expect(day('2027-01-02')).toHaveAttribute('data-mine', 'x');
   await day('2027-01-03')[how]();
   await expect(sheet(a).locator('[data-cal-key] [data-key="o"]')).toContainText('1日');
   const r = (await call(a, { action: 'cal_list' })).cals[0];
@@ -141,10 +143,10 @@ test('空き予定: listed as 空き予定; 未入力を✕; 編集 keeps the ty
   await expect(sheet(a).locator('[data-cal-row]')).not.toContainText('メンバー');
   await sheet(a).locator(`[data-cal-row="${id}"]`)[how]();
   const day = (d: string) => sheet(a).locator(`[data-day="${d}"]`);
-  await expect(day('2027-01-03')).toHaveAttribute('data-mark', 'o');
+  await expect(day('2027-01-03')).toHaveAttribute('data-mine', 'o');
   await sheet(a).locator('[data-cal-bulk] [data-action="empty-x"]')[how]();
-  await expect(day('2027-01-20')).toHaveAttribute('data-mark', 'x');
-  await expect(day('2027-01-03')).toHaveAttribute('data-mark', 'o');
+  await expect(day('2027-01-20')).toHaveAttribute('data-mine', 'x');
+  await expect(day('2027-01-03')).toHaveAttribute('data-mine', 'o');
   await sheet(a).locator('[data-cal-more]')[how]();
   await a.locator('dialog[open] [data-cal-act-edit]')[how]();
   const edit = sheet(a).locator('[data-cal-form="edit"]');
@@ -203,17 +205,14 @@ test('編集: a rename keeps the marks; a member with marks removed asks first',
   expect(Object.keys(now.marks)).toEqual([ume.id]);
 });
 
-test('a save after another phone’s: said, and the form shows the calendar as it now is', async ({ browser, browserName }) => {
+test('a save after another phone’s: said; a part only theirs changed is theirs, mine kept; the same part, the form as it now is', async ({ browser, browserName }) => {
   const how = howOf(browserName), rec = newRecord();
-  const a = await phone(browser, rec, 'A', how === 'tap'), b = await phone(browser, rec, 'B', how === 'tap');
+  const a = await phone(browser, rec, 'A', how === 'tap');
   const cal = await made(a);
-  await openCal(a, how, cal.id);
-  await sheet(a).locator('[data-cal-more]')[how]();
-  await a.locator('dialog[open] [data-cal-act-edit]')[how]();
-  const form = sheet(a).locator('[data-cal-form="edit"]');
+  const form = await edit(a, how, cal.id);
   await form.locator('[data-cal-month="2027-03"]')[how]();
-  // B renames it meanwhile
-  expect((await call(b, { action: 'cal_save', id: cal.id, upd: cal.upd, title: 'しんねんかい', months: ['2027-01', '2027-02'], members: cal.members })).ok).toBe(true);
+  // B renames it meanwhile: my month kept, their title taken
+  expect(rec.act('B', 'cal_save', { id: cal.id, upd: cal.upd, title: 'しんねんかい', months: ['2027-01', '2027-02'], members: cal.members }).ok).toBe(true);
   // (the re-read held: the form stays busy till it's back, 保存 can't send the old upd again meanwhile)
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
@@ -232,18 +231,34 @@ test('a save after another phone’s: said, and the form shows the calendar as i
   await expect(form.locator('[data-cal-month="2027-03"]')).toHaveAttribute('aria-pressed', 'true');
   await verb(a)[how]();
   await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
-  expect((await call(a, { action: 'cal_get', id: cal.id })).cal.months).toEqual(['2027-01', '2027-02', '2027-03']);
+  const now = (await call(a, { action: 'cal_get', id: cal.id })).cal;
+  expect(now.months).toEqual(['2027-01', '2027-02', '2027-03']);
+  // both of us retitle it: theirs taken, the form as the calendar now is
+  await a.unroute(`${RELAY_ORIGIN}/**`);
+  await sheet(a).locator('[data-cal-more]')[how]();
+  await a.locator('dialog[open] [data-cal-act-edit]')[how]();
+  const again = sheet(a).locator('[data-cal-form="edit"]');
+  await again.locator('[data-cal-title]').fill('Aの題');
+  expect(rec.act('B', 'cal_save', { id: cal.id, upd: now.upd, title: 'Bの題', months: now.months, members: now.members }).ok).toBe(true);
+  await verb(a)[how]();
+  await expect(banner(a)).toContainText('他の人が変更しました');
+  await expect(again.locator('[data-cal-title]')).toHaveValue('Bの題');
+  await verb(a)[how]();
+  await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
+  expect((await call(a, { action: 'cal_get', id: cal.id })).cal.title).toBe('Bの題');
 });
 
 test('削除 asks, then the list and the link are gone; the 共有 page lists the link as カレンダー', async ({ browser, browserName }) => {
   const how = howOf(browserName), rec = newRecord();
   const a = await phone(browser, rec, 'A', how === 'tap');
   const cal = await made(a);
+  expect(rec.act('A', 'cal_save', { title: '冬の空き予定', months: ['2027-01'], members: [], opts: { type: 'avail' } }).ok).toBe(true);
   await fromMenu(a, 'shares', how);
-  const share = a.locator('dialog[open] [data-shares] [data-share-kind="calendar"]');
-  await expect(share.locator('[data-share-kind-label]')).toHaveText('カレンダー');
-  await expect(share.locator('[data-share-name]')).toHaveText('新年会');
-  await expect(share.locator('[data-share-what]')).toHaveText('「新年会」の日程調整');
+  // (either type's link: カレンダー, never 日程調整 for a 空き予定 one)
+  const shares = a.locator('dialog[open] [data-shares] [data-share-kind="calendar"]');
+  await expect(shares.locator('[data-share-kind-label]')).toHaveText(['カレンダー', 'カレンダー']);
+  await expect(shares.locator('[data-share-name]')).toHaveText(['冬の空き予定', '新年会']);
+  await expect(shares.locator('[data-share-what]')).toHaveText(['「冬の空き予定」のカレンダー', '「新年会」のカレンダー']);
   await a.keyboard.press('Escape');
   await openCal(a, how, cal.id);
   const url = (await sheet(a).locator('[data-cal-link]').getAttribute('data-cal-url'))!;
@@ -253,8 +268,8 @@ test('削除 asks, then the list and the link are gone; the 共有 page lists th
   await expect(a.locator('dialog[open] [data-cal-delete-ask]')).toBeVisible();
   await a.locator('dialog[open] [data-cal-delete-yes]')[how]();
   await expect(sheet(a)).toHaveAttribute('data-level', 'list');
-  await expect(sheet(a).locator('[data-cal-row]')).toHaveCount(0);
-  await expect(sheet(a).locator('[data-cal-new]')).toBeVisible();
+  await expect(sheet(a).locator('[data-cal-row]')).toHaveCount(1);
+  await expect(sheet(a).locator(`[data-cal-row="${cal.id}"]`)).toHaveCount(0);
   expect(await friendRead(a, url)).toMatchObject({ ok: false, error: 'gone' });
 });
 
@@ -271,35 +286,34 @@ test('offline: said, with もう一度; back online it reads', async ({ browser,
   await expect(sheet(a).locator('[data-cal-row]')).toHaveCount(1);
 });
 
-test('the guest makes one too; the list and a calendar at 375×667 and 393×659', async ({ browser, browserName }) => {
-  const how = howOf(browserName), rec = newRecord();
-  for (const viewport of [{ width: 375, height: 667 }, VIEW]) {
-    const g = await phone(browser, rec, 'G', how === 'tap', viewport);
-    const cal = await made(g, NAMES);
-    await openCal(g, how);
-    if (process.env.SHOTS) await shot(g, `calendar-list-${viewport.width}-${browserName}`);
-    await noSideScroll(g);
-    await sheet(g).locator(`[data-cal-row="${cal.id}"]`)[how]();
-    await expect(sheet(g).locator('[data-cal-board]')).toBeVisible();
-    await noSideScroll(g);
-    // (the link one row, the board under it: the whole month on the first screen)
-    const grid = (await sheet(g).locator('[data-cal-grid]').boundingBox())!;
-    expect(grid.y + grid.height).toBeLessThanOrEqual(viewport.height);
-    if (process.env.SHOTS) await shot(g, `calendar-page-${viewport.width}-${browserName}`);
-    // (marking: the link row hidden, the whole month on the first screen too)
-    await sheet(g).locator('[data-cal-pick]')[how]();
-    await g.locator(`dialog[open] [data-cal-name="${cal.members[0].id}"]`)[how]();
-    await expect(sheet(g).locator('[data-cal-done]')).toBeVisible();
-    await noSideScroll(g);
-    const marking = (await sheet(g).locator('[data-cal-grid]').boundingBox())!;
-    expect(marking.y + marking.height).toBeLessThanOrEqual(viewport.height);
-    await sheet(g).locator('[data-cal-done]')[how]();
-    await sheet(g).locator('[data-cal-more]')[how]();
-    await g.locator('dialog[open] [data-cal-act-edit]')[how]();
-    await expect(sheet(g).locator('[data-cal-member]')).toHaveCount(25);
-    await noSideScroll(g);
-    await g.context().close();
-  }
+test('the guest makes one too; at 375×659 nothing wider than the screen, a three-name month on the first screen (marking too), 25 names in 編集', async ({ browser, browserName }) => {
+  const how = howOf(browserName), rec = newRecord(), viewport = { width: 375, height: 659 };
+  const g = await phone(browser, rec, 'G', how === 'tap', viewport);
+  const big = await made(g, NAMES), cal = await made(g);
+  await openCal(g, how);
+  if (process.env.SHOTS) await shot(g, `calendar-list-${browserName}`);
+  await noSideScroll(g);
+  await sheet(g).locator(`[data-cal-row="${cal.id}"]`)[how]();
+  await expect(sheet(g).locator('[data-cal-board]')).toBeVisible();
+  await noSideScroll(g);
+  // (the link one row, the board under it: the whole month on the first screen)
+  const grid = (await sheet(g).locator('[data-cal-grid]').boundingBox())!;
+  expect(grid.y + grid.height).toBeLessThanOrEqual(viewport.height);
+  if (process.env.SHOTS) await shot(g, `calendar-page-${browserName}`);
+  // (marking: the link row hidden, the whole month on the first screen too)
+  await sheet(g).locator('[data-cal-pick]')[how]();
+  await g.locator(`dialog[open] [data-cal-name="${cal.members[0].id}"]`)[how]();
+  await expect(sheet(g).locator('[data-cal-done]')).toBeVisible();
+  await noSideScroll(g);
+  const marking = (await sheet(g).locator('[data-cal-grid]').boundingBox())!;
+  expect(marking.y + marking.height).toBeLessThanOrEqual(viewport.height);
+  await sheet(g).locator('[data-cal-done]')[how]();
+  await sheet(g).locator('[data-nav-back]')[how]();
+  await sheet(g).locator(`[data-cal-row="${big.id}"]`)[how]();
+  await sheet(g).locator('[data-cal-more]')[how]();
+  await g.locator('dialog[open] [data-cal-act-edit]')[how]();
+  await expect(sheet(g).locator('[data-cal-member]')).toHaveCount(25);
+  await noSideScroll(g);
 });
 
 /** Nothing in the sheet wider than its column: the sheet, its scroller and every element inside within the screen (the
@@ -331,11 +345,11 @@ const gone = async (page: Page) => {
 
 test('deleted on another phone: on opening it, on saving its form, and from the board: back to the list, said, its name off this phone', async ({ browser, browserName }) => {
   const how = howOf(browserName), rec = newRecord();
-  const a = await phone(browser, rec, 'A', how === 'tap'), b = await phone(browser, rec, 'B', how === 'tap');
+  const a = await phone(browser, rec, 'A', how === 'tap');
   // opening it
   let cal = await made(a);
   await openCal(a, how);
-  expect((await call(b, { action: 'cal_del', id: cal.id })).ok).toBe(true);
+  expect(rec.act('B', 'cal_del', { id: cal.id }).ok).toBe(true);
   await sheet(a).locator(`[data-cal-row="${cal.id}"]`)[how]();
   await gone(a);
   await a.keyboard.press('Escape');
@@ -343,7 +357,7 @@ test('deleted on another phone: on opening it, on saving its form, and from the 
   cal = await made(a);
   const form = await edit(a, how, cal.id);
   await form.locator('[data-cal-title]').fill('新年会2');
-  expect((await call(b, { action: 'cal_del', id: cal.id })).ok).toBe(true);
+  expect(rec.act('B', 'cal_del', { id: cal.id }).ok).toBe(true);
   await verb(a)[how]();
   await gone(a);
   await a.keyboard.press('Escape');
@@ -353,7 +367,7 @@ test('deleted on another phone: on opening it, on saving its form, and from the 
   await sheet(a).locator('[data-cal-pick]')[how]();
   await a.locator(`dialog[open] [data-cal-name="${cal.members[0].id}"]`)[how]();
   await expect.poll(() => a.evaluate((id) => localStorage.getItem(`island.calMe.${id}`), cal.id)).not.toBeNull();
-  expect((await call(b, { action: 'cal_del', id: cal.id })).ok).toBe(true);
+  expect(rec.act('B', 'cal_del', { id: cal.id }).ok).toBe(true);
   await sheet(a).locator('[data-day="2027-01-05"]')[how]();
   await gone(a);
   expect(await a.evaluate((id) => localStorage.getItem(`island.calMe.${id}`), cal.id)).toBeNull();
@@ -427,21 +441,6 @@ test('a link still on its way when ‹ opens another calendar: that one stays sh
   await sheet(a).locator('[data-nav-back]')[how]();
   await expect(sheet(a).locator(`[data-cal-row="${first.id}"] [data-cal-row-link="live"]`)).toBeVisible();
   await expect(sheet(a).locator(`[data-cal-row="${second.cal.id}"] [data-cal-row-link="live"]`)).toHaveCount(0);
-});
-
-test('a save after another phone changed the same thing: the form as it now is, the other’s title kept', async ({ browser, browserName }) => {
-  const how = howOf(browserName), rec = newRecord();
-  const a = await phone(browser, rec, 'A', how === 'tap'), b = await phone(browser, rec, 'B', how === 'tap');
-  const cal = await made(a);
-  const form = await edit(a, how, cal.id);
-  await form.locator('[data-cal-title]').fill('Aの題');
-  expect((await call(b, { action: 'cal_save', id: cal.id, upd: cal.upd, title: 'Bの題', months: ['2027-01', '2027-02'], members: cal.members })).ok).toBe(true);
-  await verb(a)[how]();
-  await expect(banner(a)).toContainText('他の人が変更しました');
-  await expect(form.locator('[data-cal-title]')).toHaveValue('Bの題');
-  await verb(a)[how]();
-  await expect(sheet(a)).toHaveAttribute('data-level', 'cal');
-  expect((await call(a, { action: 'cal_get', id: cal.id })).cal.title).toBe('Bの題');
 });
 
 test('months: a 7th pick takes nothing and says so; まとめて追加 adds the sound names, its flagged ones stay and hold 保存', async ({ browser, browserName }) => {

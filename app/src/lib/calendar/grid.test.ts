@@ -1,6 +1,6 @@
 // The board's month grid (calendar/grid.ts): Monday first, the other months' days blank; the opening month.
 import { describe, expect, it } from 'vitest';
-import { calWeeks, dayCol, dayTone, firstMonth, shownMonth } from './grid.ts';
+import { calWeeks, dayCol, dayTone, shownMonth } from './grid.ts';
 
 describe('calWeeks', () => {
   it('starts each week on Monday, the days of the months around blank', () => {
@@ -23,15 +23,15 @@ describe('calWeeks', () => {
   });
 });
 
-describe('firstMonth', () => {
-  it('today’s month when chosen, else the next chosen, else the last', () => {
+describe('shownMonth', () => {
+  it('none stepped to: today’s month when chosen, else the next chosen, else the last', () => {
     const ms = ['2027-01', '2027-03'];
-    expect(firstMonth(ms, '2027-01-20')).toBe('2027-01');
-    expect(firstMonth(ms, '2027-02-10')).toBe('2027-03');
-    expect(firstMonth(ms, '2026-12-01')).toBe('2027-01');
-    expect(firstMonth(ms, '2027-05-01')).toBe('2027-03');
+    expect(shownMonth(ms, null, '2027-01-20')).toBe('2027-01');
+    expect(shownMonth(ms, null, '2027-02-10')).toBe('2027-03');
+    expect(shownMonth(ms, null, '2026-12-01')).toBe('2027-01');
+    expect(shownMonth(ms, null, '2027-05-01')).toBe('2027-03');
   });
-  it('shownMonth: the one stepped to while chosen, else firstMonth', () => {
+  it('the one stepped to while chosen, else as none', () => {
     const ms = ['2027-01', '2027-03'];
     expect(shownMonth(ms, '2027-03', '2027-01-20')).toBe('2027-03');
     expect(shownMonth(ms, '2027-02', '2027-01-20')).toBe('2027-01');

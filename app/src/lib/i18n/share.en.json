@@ -58,7 +58,7 @@
   "share.unnamed": "Share ({date})",
   "share.views": "{n} views (about {u} people)",
   "share.visits": "Visits",
-  "share.what.calendar": "Finding a date: “{title}”",
+  "share.what.calendar": "Calendar: “{title}”",
   "share.what.trails": "Every trail, with its photos (anyone’s)",
   "share.what.trips": "The whole trips page (bookings stay hidden)"
 }

@@ -3,9 +3,9 @@
   // can't mark: the relay refuses it; no name is ever picked here, so nothing is written), read again as the board's
   // sync reads (on show, focus, online), nothing kept on the phone, on the link's CalIO (linkIO.ts: a reply saying the
   // link went hands back to the page, `ongone`); drawn by AvailPage (umeway/ume's page). The fish theme's kit
-  // (lib/calendar/fish.ts, its own chunk): App's `fish` when the link was fish-themed as read, else loaded once the theme
-  // turns fish.
-  import { onDestroy, untrack } from 'svelte';
+  // (lib/calendar/fish.ts, its own chunk) is App's, loaded when the link opened fish-themed: the theme turned on
+  // meanwhile shows at the next opening, turned off at once.
+  import { onDestroy } from 'svelte';
   import '#lib/i18n/calboard.ts';
   import type { CalData } from '#lib/contract/calendar.ts';
   import { calSync } from '#lib/calendar/sync.svelte.ts';
@@ -19,14 +19,6 @@
   // svelte-ignore state_referenced_locally
   const sync = calSync(linkIO(token, ongone), data);
   onDestroy(() => sync.dispose());
-
-  // svelte-ignore state_referenced_locally
-  let kit = $state.raw<FishKit | null>(fish);
-  const fishy = $derived(sync.data.opts.theme === 'fish');
-  // (kit untracked: the effect never follows what it writes)
-  $effect(() => {
-    if (fishy && !untrack(() => kit)) void import('#lib/calendar/fish.ts').then((m) => (kit = m), () => {});
-  });
 </script>
 
-<AvailPage {sync} fish={fishy ? kit : null} />
+<AvailPage {sync} fish={sync.data.opts.theme === 'fish' ? fish : null} />

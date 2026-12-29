@@ -1,14 +1,15 @@
 <script lang="ts">
   // The friends' viewer, a `calendar` share (docs/calendar.md "The viewer"), always in Japanese (no 日本 | EN: App sets
-  // it): the title bar (the calendar's title: the page's one level) over the board (components/calboard/Board.svelte), on the link's CalIO (linkIO.ts:
-  // a reply saying the link went hands back to the page, `ongone`), the name and unsent marks kept under a hash of the
-  // token (VIEWER.calMarks: FNV-1a, the token itself never stored). The snackbar's banner hosted here (no sheet round
-  // the page). The fish theme (`opts.theme`; lib/calendar/fish.ts, its own chunk: App's `fish` when the link was
-  // fish-themed as read, else loaded once it turns so): the 空き予定 page's scenery (FishSea), the title on its wooden
-  // sign between the shown month's two fish, the board on a card over the sand with a fish a day; the browser's bar and the page round it in the month's colours (avail.ts seaOf).
-  import { onDestroy, untrack } from 'svelte';
+  // it): the title bar (the calendar's title: the page's one level) over the board (components/calboard/Board.svelte),
+  // on the link's CalIO (linkIO.ts: a reply saying the link went hands back to the page, `ongone`), the name and unsent
+  // marks kept under a hash of the token (VIEWER.calMarks: FNV-1a, the token itself never stored). The snackbar's banner
+  // hosted here (no sheet round the page). The fish theme (`opts.theme`; lib/calendar/fish.ts, its own chunk: App's
+  // `fish`, loaded when the link opened fish-themed; turned on meanwhile, at the next opening, turned off at once): the
+  // 空き予定 page's scenery (FishSea), the title on its wooden sign between the shown month's two fish, the board on
+  // paper over the sand with a fish a day; the browser's bar and the page round it in the month's colours (sea.ts).
+  import { onDestroy } from 'svelte';
   import type { CalData } from '#lib/contract/calendar.ts';
-  import { seaOf, seaVars } from '#lib/calendar/avail.ts';
+  import { seaVars } from '#lib/calendar/avail.ts';
   import { shownMonth } from '#lib/calendar/grid.ts';
   import { calStore, calSync } from '#lib/calendar/sync.svelte.ts';
   import { VIEWER } from '#lib/sync/storage.ts';
@@ -23,6 +24,7 @@
   import type { ShareRead } from '../shareRead.ts';
   import FishSea from './FishSea.svelte';
   import { linkIO } from './linkIO.ts';
+  import { SAND, paintSea } from './sea.ts';
 
   type FishKit = typeof import('#lib/calendar/fish.ts');
   let { token, data, fish = null, ongone }: { token: string; data: CalData; fish?: FishKit | null; ongone: (r?: ShareRead) => void } = $props();
@@ -32,31 +34,14 @@
   onDestroy(() => sync.dispose());
   let page = $state<HTMLElement>();
 
-  // svelte-ignore state_referenced_locally
-  let kit = $state.raw<FishKit | null>(fish);
-  const fishy = $derived(sync.data.opts.theme === 'fish');
-  // (kit untracked: the effect never follows what it writes)
-  $effect(() => {
-    if (fishy && !untrack(() => kit)) void import('#lib/calendar/fish.ts').then((m) => (kit = m), () => {});
-  });
-  const theme = $derived(fishy ? kit : null);
+  const theme = $derived(sync.data.opts.theme === 'fish' ? fish : null);
   let stepped = $state<string | null>(null);
   const month = $derived(shownMonth(sync.data.months, stepped, dayKey(minuteNow())));
   const seeds = $derived(theme?.bannerSeeds(month));
 
   // (the fish theme: the browser's bar and the page round the board in the month's colours, as the 空き予定 page sets
   // them; put back on leaving)
-  $effect(() => {
-    if (!theme) return;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'), root = document.documentElement;
-    const was = { theme: meta?.content, bg: root.style.background };
-    if (meta) meta.content = seaOf(month)[0];
-    root.style.background = '#f4e3b5';
-    return () => {
-      if (meta && was.theme) meta.content = was.theme;
-      root.style.background = was.bg;
-    };
-  });
+  $effect(() => (theme ? paintSea(month, SAND) : undefined));
 </script>
 
 {#if theme && seeds}
@@ -67,7 +52,7 @@
       <div class="mid"><h1 class="sign" data-cal-sign><Phrases text={sync.data.title} /></h1></div>
       <img class="banner-fish right" src={theme.fishSrc(seeds[1], false)} alt="" />
     </header>
-    <div class="card"><Board {sync} fish={theme} bind:stepped /></div>
+    <div class="paper"><Board {sync} fish={theme} bind:stepped /></div>
     <div class="foot"></div>
     <ToastHost active={!ui.sheets.length} />
   </div>
@@ -91,7 +76,7 @@
 
   /* ---- the fish theme: the 空き予定 page's sand, wood and sign (AvailPage), the board on the kit's paper */
   .fish {
-    --sand: #f4e3b5; --sand-edge: #e2c98a; --card-edge: #e3d3ab; --wood: #9a6a3c; --wood-dark: #5a3a1e; --sign-text: #fff4d6;
+    --sand: #f4e3b5; --sand-edge: #e2c98a; --paper-edge: #e3d3ab; --wood: #9a6a3c; --wood-dark: #5a3a1e; --sign-text: #fff4d6;
     position: relative; isolation: isolate; overflow-x: hidden; background: var(--sand);
   }
   .top {
@@ -108,13 +93,13 @@
   .sign {
     margin: 0; max-width: 100%; padding: 6px 12px; border: 3px solid var(--wood-dark); border-radius: 12px;
     background: repeating-linear-gradient(0deg, transparent 0 9px, rgba(90, 58, 30, 0.25) 9px 11px), var(--wood);
-    color: var(--sign-text); font: 800 clamp(1rem, 4.6vw, 1.6rem)/1.3 var(--font-ui); text-align: center; overflow-wrap: anywhere;
+    color: var(--sign-text); font: 700 clamp(1rem, 4.6vw, 1.6rem)/1.3 var(--font-ui); text-align: center; overflow-wrap: anywhere;
     text-shadow: 2px 2px 0 var(--wood-dark); box-shadow: 3px 4px 0 rgba(90, 58, 30, 0.45); transform: rotate(-2deg);
   }
-  .card {
+  .paper {
     max-width: 760px; margin: 0 calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left)); padding: 4px 8px 14px;
-    border: 2px solid var(--card-edge); border-radius: 20px; background: var(--bg); box-shadow: 0 6px 18px rgba(31, 58, 107, 0.18);
+    border: 2px solid var(--paper-edge); border-radius: 20px; background: var(--bg); box-shadow: 0 6px 18px rgba(31, 58, 107, 0.18);
   }
-  @media (min-width: 780px) { .card { margin: 0 auto; } }
+  @media (min-width: 780px) { .paper { margin: 0 auto; } }
   .foot { height: calc(var(--safe-bottom) + 28px); }
 </style>

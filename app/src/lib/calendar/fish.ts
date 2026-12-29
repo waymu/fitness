@@ -1,8 +1,8 @@
-// The fish theme of a 空き予定 calendar's link (docs/calendar.md "The friends' page"; ported from umeway/ume's fish.js and
-// app.js, the page it replaces): a seeded fish (the same seed, the same fish: a date's in its cell, a month's two on the
-// banner), drawn as an SVG image (a data: URL for an <img>: its own document, never markup in the page); the outline
-// flowers' colours. All drawn in code: no image file, no font (the viewer's fish chunk,
-// loaded only for a fish-themed link). Pure.
+// The fish theme of a calendar's link, either type (docs/calendar.md "The friends' page"; ported from umeway/ume's
+// fish.js and app.js): a seeded fish (the same seed, the same fish: a date's in its cell, a month's two on the banner),
+// drawn as an SVG image (a data: URL for an <img>: its own document, never markup in the page); the outline flowers'
+// colours. All drawn in code: no image file, no font (the viewer's fish chunk, loaded only for a fish-themed link).
+// Pure.
 
 const INK = '#1b1b1b';
 const CREAM = '#eadcb4';
@@ -16,7 +16,7 @@ const PANTS = ['#8a4a24', '#5b4a3a', '#3e4f7a', '#6b6b6b'];
 
 type Shape = 'bullet' | 'round' | 'slim';
 type Bottom = 'trousers' | 'trunks' | 'shorts' | 'skirt';
-/** A fish, as make() deals it. @public (the fish's test) */
+/** A fish, as makeFish deals it and fishSvg draws it. @public (their signatures' type) */
 export interface Fish {
   shape: Shape; skin: string; fin: string; eyeR: number; eyeTop: boolean; eyeWhite: string; look: [number, number];
   mouth: 'frown' | 'duck' | 'smile' | 'leaf' | 'open'; top: 'none' | 'shirt' | 'stripes' | 'shellbra'; bottom: Bottom;
@@ -221,5 +221,5 @@ export function bannerSeeds(month: string): [string, string] {
   return [left, right];
 }
 
-/** The outline flowers' colours, a day outside the month the next one (AvailBoard draws them). */
+/** The outline flowers' colours, a day outside the month the next one (AvailPage draws them). */
 export const FLOWERS: readonly string[] = ['#8fd3f0', '#f5df6b', '#a9e3c2', '#f3a9c8'];

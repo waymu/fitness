@@ -7,7 +7,7 @@
   let { sync }: { sync: CalSync } = $props();
 </script>
 
-<p class="status" data-cal-status={sync.status}>
+<p class="status" role="status" data-cal-status={sync.status}>
   {#if sync.status === 'offline'}{t('calboard.status.offline', { n: sync.unsent })}
   {:else if sync.status === 'failed'}{t('calboard.status.failed')} · <button type="button" class="retry" data-cal-retry data-sfx="tick" onclick={() => sync.retry()}>{t('calboard.status.retry')}</button>{/if}
 </p>
