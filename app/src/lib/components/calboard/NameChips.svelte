@@ -10,6 +10,5 @@
 
 <style>
   .chips { list-style: none; margin: 0; padding: 0; }
-  .tag { max-width: 100%; overflow: hidden; }
   .me { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
 </style>
