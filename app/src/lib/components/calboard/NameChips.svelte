@@ -3,7 +3,7 @@
   // wrap, none folded, the viewer's own (`me`) outlined in ink. Nothing to tap.
   import type { CalMember } from '#lib/contract/calendar.ts';
 
-  let { names, me = null }: { names: readonly CalMember[]; me?: string | null } = $props();
+  let { names, me }: { names: readonly CalMember[]; me: string | null } = $props();
 </script>
 
 <ul class="chips">{#each names as m (m.id)}<li class="tag" class:me={m.id === me}>{m.name}</li>{/each}</ul>
