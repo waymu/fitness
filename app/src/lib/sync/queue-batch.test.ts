@@ -539,6 +539,12 @@ describe('a flush asked for while one is under way (its run done, its lock not y
       Object.defineProperty(globalThis.navigator, 'locks', real);
     }
   });
+  it('after one the record refused for its key (unauthorized), no one more: its answer for every asker, one request', async () => {
+    answer = () => ({ ok: false, error: 'unauthorized' });
+    enqueue('pref', { key: 'moveGoal', value: 450 }, T);
+    const [a, b] = await Promise.all([flush(() => T), flush(() => T)]);
+    expect([a.error, b.error, bodies.length]).toEqual(['unauthorized', 'unauthorized', 1]);
+  });
   it('after one that failed (no signal), the one more sends nothing: the back-off stands, one try counted', async () => {
     let n = 0;
     configureTransport({ url: RECORD, fetch: (async () => (n++, Promise.reject(new TypeError('Load failed')))) as typeof fetch });

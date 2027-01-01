@@ -373,8 +373,9 @@ export function flush(now: () => number = Date.now, opts: { keepalive?: boolean;
   if (under && !opts.keepalive) {
     let next = trailing.get(only);
     if (!next) {
-      const go = () => (trailing.delete(only), flush(now, opts));
-      next = under.then(go, go);
+      // (the key refused, `unauthorized`: that answer for all, never one more request doomed to it)
+      const go = (r?: FlushResult) => (trailing.delete(only), r?.error === 'unauthorized' ? r : flush(now, opts));
+      next = under.then(go, () => go());
       trailing.set(only, next);
     }
     return next;
