@@ -15,14 +15,14 @@ The base URL is $KALORI_BASE (a fake site in the tests), else https://kalori.jp.
 
 A shard owns the shops with crc32(slug) % shards == N. A run: the shops index (shops, their categories); the
 in-shard canary (a product this shard holds with a table must still show one); discovery of each shop not
-discovered since --since (its listing pages until a 404, the ids checked against the stated 全N品, re-walked up to
-MAX_PASSES on a mismatch); then the product pages `wanted` says: new, a changed sitemap lastmod, listed flipped, an
-older parser, a record without its shop's name, a retryable failure, --refetch-before, or (--recheck-no-nutrition) a
-final no-nutrition. A product
-held but in neither its (whole) listing nor the sitemap gets a gone line: its last record, listed false, gone true;
-so does one whose page is a 404 (once: asked again on a new lastmod), and every product of a shop off the index whose
-listing is a 404 or 410 (the shop removed). A product that stops giving a record (a final no-nutrition, failed for good)
-keeps its last one and isn't asked again at that lastmod.
+discovered since --since (its listing pages until the one past the last: a 404 or 410, or no product new to the
+pass, as page 1 again; the ids checked against the stated 全N品, re-walked up to MAX_PASSES on a mismatch);
+then the product pages `wanted` says: new, a changed sitemap lastmod, listed flipped, an older parser, a record
+without its shop's name, a retryable failure, --refetch-before, or (--recheck-no-nutrition) a final no-nutrition. A
+product held but in neither its (whole) listing nor the sitemap gets a gone line: its last record, listed false, gone
+true; so does one whose page is a 404 (once: asked again on a new lastmod), and every product of a shop off the
+index whose listing is a 404 or 410 (the shop removed). A product that stops giving a record (a final no-nutrition,
+failed for good) keeps its last one and isn't asked again at that lastmod.
 
 --data is gzip JSONL (plain without .gz), append-only, one line a fetch (record v2): {shop, id, url, lastmod,
 fetched_at, parser, listed, name, shop_name, shop_category, genre, ended, image_id, table, nutrients:
@@ -38,8 +38,9 @@ true; else a final no-nutrition, its title kept.
 
 Exit codes: 0 done, or the budget or --max-requests reached (resumed next run); 1 a crash, coverage incomplete
 (--strict) or broken, or no live canary of a shape; 2 MAX_429 HTTP 429s; 3 MAX_NET_ERRORS network errors in a row (the
-canary: one, or the site's errors); 4 layout drift (the canary, a listing page 1 without a product link, DRIFT_STREAK
-drift pages in a row, no record in the first FIRST_FETCHES pages): this run's failure and no-nutrition marks undone;
+canary: one, or the site's errors), or a listing a new HTTP error cut off (the products done first); 4 layout drift (the
+canary, a listing page 1 without a product link, DRIFT_STREAK drift pages in a row, no record in the first
+FIRST_FETCHES pages): this run's failure and no-nutrition marks undone;
 5 more new no-nutrition marks than max(25, 2% of the fetches), undone; 6 a diff over its limits. A shard's state and
 data are saved whatever stops it (signals too).
 """
@@ -505,6 +506,7 @@ class Shard:
         self.drift = self.answered = 0
         self.dirty = False
         self.index = set()
+        self.cut = set()     # shops whose listing walk a new HTTP error cut off this run (discover)
         self.counts = {'fetched': 0, 'ok': 0, 'failed': 0, 'no_nutrition': 0, 'gone': 0, 'drift': 0}
 
     def save(self):
@@ -548,6 +550,8 @@ class Shard:
         c = sh.get('crawl') or {'ids': [], 'next_page': 1, 'pass': 1, 'expected': None}
         sh['crawl'] = c
         ids = set(c['ids'])
+        # this pass's ids (a crawl saved before `seen` existed: its ids, the same on pass 1)
+        seen = set(c.get('seen', c['ids'] if c['pass'] == 1 else []))
         while True:
             page = c['next_page']
             if page > MAX_PAGES:   # an explicit error coverage reports, walked again next run
@@ -555,26 +559,50 @@ class Shard:
                 sh['error'] = 'more than %d pages' % MAX_PAGES
                 return
             r = self.http.get(listing_path(slug, page))
+            # the site's limits: the page asked again (a 429 after Http's Retry-After wait); Http bounds it, the 3rd
+            # 429 or 10th network error in a row an exit 2 or 3 the retry round resumes (a listing left cut off
+            # meant an exit 0 and no round: "coverage incomplete, no round left", 12-31)
+            if r is None or r[0] == 429:
+                continue
             # off the index, its listing a 404 or 410 Gone (pasela, 12-08: 410, so it sat as discovering for good)
-            if r is not None and r[0] in GONE and page == 1 and self.index and slug not in self.index:
+            if r[0] in GONE and page == 1 and self.index and slug not in self.index:
                 self.remove_shop(slug)
                 return
             # (a page past the last: a 404, or a 410 as kalori.jp says gone: the walk's end, never an error kept)
-            if r is None or (r[0] != 200 and not (r[0] in GONE and page > 1)):
-                sh['error'] = 'network error' if r is None else 'HTTP %d on page %d' % (r[0], page)
-                c['ids'] = sorted(ids)
-                return   # crawl progress kept; resumed next run
-            if r[0] == 200:
+            if r[0] != 200 and not (r[0] in GONE and page > 1):
+                err = 'HTTP %d on page %d' % (r[0], page)
+                # crawl progress kept, resumed next run; a new cut is the retry round's (run(): exit 3), the same
+                # error on the same page as the last one's left to coverage (a page broken for good, or a shop on the
+                # index whose listing is gone: never 10 rounds a week for it)
+                if sh.get('error') != err:
+                    self.cut.add(slug)
+                sh['error'] = err
+                c['ids'], c['seen'] = sorted(ids), sorted(seen)
+                return
+            end = r[0] != 200
+            if not end:
                 expected, found, _ = parse_listing(r[1], slug)
+                # past the last page, a 200 too: no product new to this pass, as an empty page, a page repeated, or
+                # page 1 again (kalori.jp since ~12-29: a shop whose whole menu is on page 1 answers any page/N/ with
+                # a 302 to page 1, followed). The walk ran on to MAX_PAGES on them: 500 requests a shop, past the
+                # site's limit (7 shops "over 500 listing pages", 429s in their shards, 12-29..12-31). (Not "a
+                # redirect ends it": pages moved to a new URL, a redirect followed, are still pages.)
+                end = page > 1 and not found - seen
+            if not end:
                 if page == 1 and not found and (expected is None or expected > 0):
                     self.shops[slug] = prev
                     raise Stop('layout drift: listing %s gives no product link (total %s)' % (slug, expected), 4)
                 if page == 1 or c['expected'] is None:
                     c['expected'] = expected
                 ids |= found
-                c['next_page'], c['ids'] = page + 1, sorted(ids)
+                seen |= found
+                c['next_page'], c['ids'], c['seen'] = page + 1, sorted(ids), sorted(seen)
                 continue
             expected = c['expected']
+            # a pass that found the stated total exactly: its own ids, the union's extras gone since the walk began
+            # (a crawl resumed from an earlier run: a re-walk can't shrink a union, so it never matched again)
+            if expected is not None and len(ids) != expected and len(seen) == expected:
+                ids = set(seen)
             if expected is None or len(ids) == expected or c['pass'] >= MAX_PASSES:
                 old = set(sh.get('ids', []))
                 sh.pop('crawl', None)
@@ -585,7 +613,8 @@ class Shard:
                     slug, expected, len(ids), page - 1, c['pass'], '' if len(ids) == expected else '  MISMATCH'))
                 return
             c['pass'] += 1   # the listing shifted mid-walk: walk it again, union
-            c['next_page'] = 1
+            c['next_page'], c['seen'] = 1, []
+            seen = set()
 
     def remove_shop(self, slug):
         """Off the index and its listing a 404 or 410: the shop left the site; its products gone, once."""
@@ -788,6 +817,13 @@ class Shard:
             self.fetch(*t)
             if i % 25 == 0:
                 self.save()
+        # a listing a new HTTP error cut off this run (discover: its crawl kept): an exit 3 once the rest is done, so
+        # the retry round resumes it on a fresh IP, where an exit 0 left coverage incomplete with no round (12-31). (A
+        # stop before here, the time budget or --max-requests, is still an exit 0: resumed by a later run.)
+        cut = sorted(s for s in self.cut if self.shops.get(s, {}).get('crawl'))
+        if cut:
+            raise Stop('listings cut off: %s' % ', '.join(
+                '%s (%s)' % (s, self.shops[s].get('error')) for s in cut[:10]), 3)
 
 
 def run_shard(a, log=print):

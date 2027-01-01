@@ -239,9 +239,10 @@ jobs:
         run: |
           .github/scripts/kalori-release.sh asset-get "$RUNNER_TEMP/s" "state-$N.json" "shard-$N.jsonl.gz"
           ls -l "$RUNNER_TEMP/s"
-      # Exit codes: 0 done or out of budget, 2 the 429 limit, 3 network errors, 4 a layout drift, 5 the no-nutrition
-      # cap (too many new marks: undone), 1 a crash. The code goes to an artifact: the retry re-runs 2, 3 and a shard
-      # with none (a lost or timed-out job), as a failed matrix job alone doesn't say why.
+      # Exit codes: 0 done or out of budget, 2 the 429 limit, 3 network errors or a listing a new HTTP error cut off, 4
+      # a layout drift, 5 the no-nutrition cap (too many new marks: undone), 1 a crash. The code goes to an artifact:
+      # the retry re-runs 2, 3 and a shard with none (a lost or timed-out job), as a failed matrix job alone doesn't
+      # say why.
       - name: Scrape
         env:
           TOTAL_RATE: ${{ inputs.total_rate || '16' }}
@@ -303,8 +304,8 @@ jobs:
           pattern: exit-*
           path: ${{ runner.temp }}/exit
           merge-multiple: true
-      # Retried: the site's limits (2: 429s, 3: network) and a shard with no code (its job lost, timed out or cancelled
-      # alone); 1, 4 and 5 need a person. `retried` / `exhausted` tell the alert. A cancelled run never gets here.
+      # Retried: the site's limits (2: 429s, 3: network or a listing cut off) and a shard with no code (its job lost,
+      # timed out or cancelled alone); 1, 4 and 5 need a person. `retried` / `exhausted` tell the alert. A cancelled run never gets here.
       - name: Re-dispatch the shards that hit the site's limits or were lost
         id: retry
         env:

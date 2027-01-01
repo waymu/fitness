@@ -11,6 +11,7 @@ its values taken out: none of the 9 old no-nutrition pages checked shows nothing
 header badge and none a row; 糖質, 食物繊維 「—」), product_mixed (夢庵: an official kcal and salt, the rest 推定).
 """
 import contextlib, gzip, io, json, os, re, shutil, signal, sys, tempfile, threading, unittest, urllib.error
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -509,7 +510,12 @@ class Site:
         self.retry_after = '0'
         self.no_links = False
         self.closed = {}     # slug: the status its listing answers (a shop that left: 404 or 410)
-        self.past_end = 404  # a listing page past the last's status
+        self.past_end = 404  # a listing page past the last: its status, or 'redirect' (a 302 to page 1, kalori.jp's
+        # since ~12-29), 'repeat' (a 200, the last page again) or 'empty' (a 200 listing no product)
+        self.one_page = set()   # shops whose whole menu is on page 1 (kalori.jp's big chains since ~12-29)
+        self.stated = {}     # slug: the 全N品 its listing states, when not its count
+        self.on_hit = None   # called with each path asked, before it's answered
+        self.new_urls = False   # page/N/ a 302 to ?page=N, which serves it (a new URL scheme)
         self.hits = []
         idx = fixture('shops_index.html')
         a = idx.index('<section')
@@ -528,16 +534,22 @@ class Site:
             '<section id="shop-cat-%s" data-shop-category-section="%s"> <div> <h3>%s</h3> </div> <div> %s </div>'
             ' </section>' % (c, c, c, ''.join(links)) for c, links in secs.items()) + self.index_tail
 
-    def listing_page(self, slug, page):
-        ids = self.shops[slug][1]
-        chunk = ids[(page - 1) * PER_PAGE:page * PER_PAGE]
-        if page > 1 and not chunk:
+    def per_page(self, slug):
+        return max(1, len(self.shops[slug][1])) if slug in self.one_page else PER_PAGE
+
+    def last_page(self, slug):
+        return max(1, -(-len(self.shops[slug][1]) // self.per_page(slug)))
+
+    def listing_page(self, slug, page, blank=False):
+        ids, n = self.shops[slug][1], self.per_page(slug)
+        chunk = [] if blank else ids[(page - 1) * n:page * n]
+        if page > 1 and not chunk and not blank:
             return None
         cards = ''.join('<div><a href="/ja/shops/%s/products/%s/">%s</a></div>' % (slug, i, self.products[(slug, i)]
                                                                                   ['name']) for i in chunk)
-        if page * PER_PAGE < len(ids):
+        if page * n < len(ids) and not blank:
             cards += '<a href="/ja/shops/%s/products/page/%d/">次へ</a>' % (slug, page + 1)
-        h = self.listing.replace('全25品', '全%d品' % len(ids)).replace('fujisoba', slug)
+        h = self.listing.replace('全25品', '全%d品' % self.stated.get(slug, len(ids))).replace('fujisoba', slug)
         i = h.find('<h2>')
         return h if i < 0 or self.no_links else h[:i] + cards + h[i:]
 
@@ -572,8 +584,19 @@ class Site:
             '<url><loc>https://kalori.jp/ja/shops/%s/products/%s/</loc><lastmod>%s</lastmod></url>' % (
                 s, i, self.products[(s, i)]['lastmod']) for s, i in keys) + '</urlset>'
 
+    def past_the_last(self, slug, page):
+        if self.past_end == 'redirect':
+            return 302, '/ja/shops/%s/products/' % slug
+        if self.past_end == 'repeat':
+            return 200, self.listing_page(slug, self.last_page(slug))
+        if self.past_end == 'empty':
+            return 200, self.listing_page(slug, page, blank=True)
+        return self.past_end, self.missing
+
     def answer(self, path):
         self.hits.append(path)
+        if self.on_hit:
+            self.on_hit(path)
         if self.queue:
             return self.queue.pop(0), 'slow down'
         if self.status:
@@ -582,12 +605,18 @@ class Site:
             return 200, self.index()
         if path in ('/sitemap-index.xml', '/sitemap-0.xml'):
             return 200, self.sitemap(path != '/sitemap-index.xml')
+        q = re.match(r'^/ja/shops/([^/]+)/products/\?page=(\d+)$', path)
+        if self.new_urls and q and q.group(1) in self.shops:
+            h = self.listing_page(q.group(1), int(q.group(2)))
+            return (200, h) if h else self.past_the_last(q.group(1), int(q.group(2)))
         m = re.match(r'^/ja/shops/([^/]+)/products/(?:page/(\d+)/)?$', path)
+        if self.new_urls and m and m.group(2) and m.group(1) in self.shops:
+            return 302, '/ja/shops/%s/products/?page=%s' % (m.group(1), m.group(2))
         if m and m.group(1) in self.closed:
             return self.closed[m.group(1)], self.missing
         if m and m.group(1) in self.shops:
             h = self.listing_page(m.group(1), int(m.group(2) or 1))
-            return (200, h) if h else (self.past_end, self.missing)
+            return (200, h) if h else self.past_the_last(m.group(1), int(m.group(2) or 1))
         m = re.match(r'^/ja/shops/([^/]+)/products/(\d+)/$', path)
         p = m and self.products.get((m.group(1), m.group(2)))
         if p and p.get('status'):
@@ -817,6 +846,151 @@ class FakeSite(unittest.TestCase):
         self.assertEqual(self.scrape(), 0, self.log)
         sh = K.read_state(self.state)['shops']['tako-ya']
         self.assertEqual((sh.get('error'), sh['expected'], len(sh['ids'])), (None, 5, 5))
+
+    def listing_pages(self, slug):
+        """The listing pages asked of a shop, in order (a redirect's target too)."""
+        pat = re.compile(r'^/ja/shops/%s/products/(?:page/(\d+)/)?$' % re.escape(slug))
+        return [int(m.group(1) or 1) for m in map(pat.match, self.site.hits) if m]
+
+    def listing_end(self, past_end, one_page=()):
+        """A listing page past the last answered `past_end`: the walk ends there (the shop whole, no error), one page
+        past the last asked, and coverage complete."""
+        self.site.past_end, self.site.one_page = past_end, set(one_page)
+        self.menu()
+        self.assertEqual(self.scrape(), 0, self.log)
+        shops = K.read_state(self.state)['shops']
+        for slug, n in (('tako-ya', 5), ('mame-cafe', 3)):
+            sh, last = shops[slug], self.site.last_page(slug)
+            self.assertEqual((sh.get('error'), sh.get('crawl'), sh['expected'], len(sh['ids']), sh['pages']),
+                             (None, None, n, n, last), slug)
+            self.assertEqual(max(self.listing_pages(slug)), last + 1, (slug, self.site.hits))
+        cov = self.cover()
+        self.assertTrue(cov['complete'], cov)
+
+    def test_listing_end_redirect(self):
+        """kalori.jp since ~12-29: a big chain's whole menu on page 1, any page/N/ a 302 to it (a 200 once followed).
+        The walk ran on to MAX_PAGES before (7 shops "over 500 listing pages", 429s in their shards)."""
+        self.listing_end('redirect', one_page={'tako-ya'})
+
+    def test_listing_end_redirect_paged(self):
+        self.listing_end('redirect')
+
+    def test_listing_end_repeat(self):
+        """A page past the last answered with the last page again (a 200)."""
+        self.listing_end('repeat')
+
+    def test_listing_end_empty(self):
+        """A page past the last answered with a listing of no product (a 200)."""
+        self.listing_end('empty')
+
+    def test_listing_end_resumes_an_old_crawl(self):
+        """A crawl saved mid-runaway before `seen` (ringerhut's at page 492, 12-31): resumed, it ends at its next
+        page's redirect, whole."""
+        self.site.past_end, self.site.one_page = 'redirect', {'tako-ya'}
+        self.menu()
+        os.makedirs(self.d, exist_ok=True)
+        K.write_state(self.state, {'shops': {'tako-ya': {'error': 'HTTP 429 on page 40', 'crawl': {
+            'ids': ['101', '102', '103', '104', '105'], 'next_page': 40, 'pass': 1, 'expected': 5}}},
+            'products': {}, 'meta': {}})
+        self.assertEqual(self.scrape('--only-shops', 'tako-ya'), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sh.get('error'), sh.get('crawl'), sh['expected'], len(sh['ids'])), (None, None, 5, 5))
+        self.assertEqual(self.listing_pages('tako-ya'), [40, 1])   # the one asked, then the redirect's target
+
+    def test_listing_rewalked_in_full(self):
+        """A stated total the pages never reach: each of MAX_PASSES passes walks every page (the pass's own ids say
+        what's new, not the union's), then the shop is kept with its mismatch."""
+        self.site.stated['tako-ya'] = 6
+        self.menu()
+        self.assertEqual(self.scrape('--only-shops', 'tako-ya'), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sh['expected'], len(sh['ids']), sh['passes']), (6, 5, K.MAX_PASSES))
+        self.assertEqual(self.listing_pages('tako-ya'), [1, 2, 3, 4] * K.MAX_PASSES)
+
+    def test_listing_shift_found_on_a_second_pass(self):
+        """An item gone from page 1 while page 2 is read: pass 1 misses the one that moved up, pass 2 finds it."""
+        self.menu()
+        self.site.stated['tako-ya'] = 5
+        def shift(path):
+            if path == '/ja/shops/tako-ya/products/page/2/' and '101' in self.site.shops['tako-ya'][1]:
+                self.site.shops['tako-ya'][1].remove('101')   # 103 moves up to page 1, read already
+        self.site.on_hit = shift
+        self.assertEqual(self.scrape('--only-shops', 'tako-ya'), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sorted(sh['ids']), sh['passes']), (['101', '102', '103', '104', '105'], 2))
+
+    def test_listing_429_asked_again(self):
+        """A 429 on a listing page: the page asked again after the wait, the walk whole (it left the shop cut off, the
+        shard's exit 0 and no retry round: 12-31's "coverage incomplete, no round left")."""
+        self.menu()
+        self.assertEqual(self.scrape(), 0, self.log)   # held, then a new refresh
+        asked = []
+        def limit(path):
+            if path == '/ja/shops/tako-ya/products/page/2/' and not asked:
+                asked.append(path)
+                self.site.queue = [429]
+        self.site.on_hit = limit
+        with mock.patch.object(K.time, 'sleep'):
+            self.assertEqual(self.scrape(), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sh.get('error'), sh.get('crawl'), len(sh['ids'])), (None, None, 5))
+        self.assertEqual(self.listing_pages('tako-ya'), [1, 2, 2, 3, 4])
+
+    def test_listing_cut_off_exit_3(self):
+        """A listing page's HTTP error (not a 429): the shard's other work done, then exit 3 (the retry round resumes
+        it); the same error on the same page again is left to coverage (exit 0: never 10 rounds a week for a page
+        broken for good); the walk, once the page answers, goes on from where it stopped."""
+        self.menu()
+        broken = {'/ja/shops/tako-ya/products/page/2/'}
+        self.site.on_hit = lambda path: setattr(self.site, 'queue', [503]) if path in broken else None
+        self.assertEqual(self.scrape(), 3, self.log)
+        self.assertIn('listings cut off: tako-ya (HTTP 503 on page 2)', self.log[-1])
+        st = K.read_state(self.state)['shops']
+        self.assertEqual(st['tako-ya']['crawl']['next_page'], 2)
+        self.assertEqual(sorted(r['id'] for r in self.lines()), ['201', '202'])   # mame-cafe's done
+        self.assertEqual(self.scrape(), 0, self.log)   # the same cut: coverage's
+        self.assertFalse(self.cover()['complete'])
+        broken.clear()
+        self.assertEqual(self.scrape(), 0, self.log)
+        self.assertEqual(self.listing_pages('tako-ya'), [2, 3, 4])
+        cov = self.cover()
+        self.assertTrue(cov['complete'], cov)
+
+    def test_listing_network_error_asked_again(self):
+        """A network error on a listing page: the page asked again (Http's streak bounds it), the walk whole."""
+        self.menu()
+        real, fails = K.urllib.request.urlopen, ['/ja/shops/tako-ya/products/page/2/'] * 2
+        def flaky(req, *a, **kw):
+            if fails and urllib.parse.urlsplit(req.full_url).path == fails[0]:
+                fails.pop()
+                raise urllib.error.URLError('reset')
+            return real(req, *a, **kw)
+        with mock.patch.object(K.urllib.request, 'urlopen', side_effect=flaky):
+            self.assertEqual(self.scrape(), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sh.get('error'), sh.get('crawl'), len(sh['ids'])), (None, None, 5))
+        self.assertEqual(sum('net error' in l for l in self.log), 2)
+        self.assertEqual(self.listing_pages('tako-ya'), [1, 2, 3, 4])   # (the failed asks never reached the site)
+
+    def test_listing_pages_at_new_urls(self):
+        """page/N/ redirected to the same page at a new URL: followed, still pages (a redirect alone never ends the
+        walk: else every paged shop would end at page 1, count mismatches)."""
+        self.site.new_urls = True
+        self.menu()
+        self.assertEqual(self.scrape(), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sh.get('error'), sh['expected'], len(sh['ids']), sh['pages'], sh['passes']), (None, 5, 5, 3, 1))
+
+    def test_listing_resumed_with_an_item_gone(self):
+        """A crawl from an earlier run holding an id since gone from the listing (a union can't shrink): the re-walk's
+        pass, the stated total exactly, is taken (else MAX_PASSES and a count mismatch for the whole refresh)."""
+        self.menu()
+        old = ['101', '102', '103', '104', '105', '199']
+        K.write_state(self.state, {'shops': {'tako-ya': {'error': 'HTTP 503 on page 4', 'crawl': {
+            'ids': old, 'seen': old, 'next_page': 4, 'pass': 1, 'expected': 5}}}, 'products': {}, 'meta': {}})
+        self.assertEqual(self.scrape('--only-shops', 'tako-ya'), 0, self.log)
+        sh = K.read_state(self.state)['shops']['tako-ya']
+        self.assertEqual((sorted(sh['ids']), sh['expected'], sh['passes']), (old[:5], 5, 2))
 
     def test_removed_shop(self):
         self.removed_shop(404)
