@@ -388,6 +388,12 @@ test('a growing plant’s word offers ほる to anyone (44 pt, at the word’s r
   await page.goto(SIX);
   await islandUp(page);
   await quiet(page);
+  // the tag's clock as a finger lands and as it lifts (window capture: before FarmPop's own handlers)
+  await page.evaluate(() => {
+    const w = window as { __clock?: Record<string, string> };
+    for (const type of ['pointerdown', 'pointerup'])
+      addEventListener(type, () => ((w.__clock ??= {})[type] = document.querySelector('.farm-pop')?.getAnimations().map((a) => a.playState).join() ?? ''), true);
+  });
   await tapWorld(page, plot(0).x, plot(0).z);
   const dig = page.locator('[data-farm-dig]');
   await expect(dig).toBeVisible();
@@ -406,11 +412,10 @@ test('a growing plant’s word offers ほる to anyone (44 pt, at the word’s r
     await expect.poll(() => tag.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
     await page.screenshot({ path: `${SHOTS}/dig-button.png` });
   }
-  // a finger on it holds its clock
-  await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
-  await page.mouse.down();
-  await expect.poll(() => tag.evaluate((el) => el.getAnimations().map((a) => a.playState).join())).toBe('paused');
-  await page.mouse.up();
+  // a finger on it holds its clock, and its tap digs: press and lift in one call (a press ≥ TAP_MS is a resting thumb,
+  // its click swallowed: world3d/gestures.ts); the clock read as it lands and as it lifts
+  await page.mouse.click(d.x + d.width / 2, d.y + d.height / 2);
+  expect(await page.evaluate('window.__clock')).toEqual({ pointerdown: 'running', pointerup: 'paused' });
   await expect(page.locator('.banner[role="status"] .txt')).toHaveText('カボチャを ほった');
   await expect(dig).toHaveCount(0);
   // とりけす (the world's undo: a world act's banner) puts it back (the one dig sent below is the second's)

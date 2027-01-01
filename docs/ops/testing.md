@@ -54,7 +54,10 @@ capacity dropping it (queued up to ~2 h; a recovered run still reads failure); b
   auto-quarantined out of the gate (max 5) till its spec changes or 48 h pass without a flake. Locally no retry. A
   WebKit failure that passes in macOS WebKit (the phones' engine) is Linux WebKit's own (no mic, slowness, fonts): an
   entry in `e2e/quarantine-webkit.txt` (its header: the two sections, owners, re-test dates; only the gate's Linux lane
-  skips them), never a retry or a longer timeout; else fix the app. Failure traces, never on the gate (its speed): the
+  skips them), never a retry or a longer timeout; else fix the app. A press held over a round trip lasts as long as the
+  machine makes it (on the island past `TAP_MS`, a resting thumb: its click swallowed): press and lift in one call. A
+  limit left: in Playwright's WebKit a page task of 500 ms or more right after a press still delays its lift (a tap
+  becomes a hold); no spec can fix it. Failure traces, never on the gate (its speed): the
   artifacts of the nightly hunt (flake-N), a hand e2e-webkit hunt with specs (wk-N), the drawn smoke
   (e2e-render-traces).
 - **Tags**: `@render` drawn only; `@smoke` both; `@quarantine` out of the gate (annotation: owner, why; past 7 days the

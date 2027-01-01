@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHARGE_MS, HOLD_MS, attachGestures, type Cam, type Hold } from './gestures.ts';
+import { TAP_MS } from '#lib/touch.ts';
 
 // The island's finger as a state machine (node: an EventTarget for the scene and for the window, pointer events as
 // plain events with the fields gestures.ts reads).
@@ -96,6 +97,19 @@ describe('a still hold (the snowball throw)', () => {
     wait(HOLD_MS + 200);
     up(150, 50);
     expect(log).toEqual([]);
+    expect(click()).toBe(false);
+  });
+});
+
+describe('a tap’s length', () => {
+  it('a still press is a tap below TAP_MS; at TAP_MS its click is swallowed', () => {
+    down(150, 50);
+    wait(TAP_MS - 1);
+    up(150, 50);
+    expect(click()).toBe(true);
+    down(150, 50);
+    wait(TAP_MS);
+    up(150, 50);
     expect(click()).toBe(false);
   });
 });
