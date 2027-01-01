@@ -53,7 +53,7 @@
             <button type="button" class="chip big" role="radio" aria-checked={mine === v} tabindex={(mine || 'o') === v ? 0 : -1} aria-label={t(`calboard.mark.${v}`)} data-cal-set={v} data-m={v} data-sfx="tick" onclick={() => onset(v)}><Mark {v} /></button>
           {/each}
         </div>
-        <button type="button" class="chip big clear" aria-disabled={!mine || undefined} data-cal-set="clear" data-sfx="tick" onclick={() => mine && onset('')}>{t('calboard.mark.clear')}</button>
+        <button type="button" class="chip big clear" aria-disabled={!mine || undefined} data-cal-set="clear" data-sfx="tick" onclick={() => mine && onset('')}>{t('calboard.fill.clear')}</button>
       </div>
     {/if}
     {#each groups as g (g.k)}
