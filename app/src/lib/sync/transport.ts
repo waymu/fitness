@@ -6,6 +6,7 @@ import type { WhoamiReply } from '#lib/contract/api.ts';
 import { getKey } from './storage.ts';
 import { LIVE_URL } from './liveUrl.ts';
 import { logId, sessionId } from './logLite.ts';
+import { keepaliveHold, keepaliveLeft } from './keepalive.ts';
 
 export type ApiError = 'offline' | 'unauthorized' | 'forbidden' | 'busy' | 'unavailable' | 'bad_request' | 'too_large';
 /** `served`: the relay itself answered the failure (its JSON `unavailable`, or an HTTP 5xx: a Worker or record that
@@ -90,10 +91,16 @@ export async function post<T extends object = object>(action: string, body: Reco
   }
 }
 
-/** `keepalive`: the request outlives the page (hidden, left: ≤ 64 KB of body, the browser's cap). A failure with the
- *  page hidden since it went is `offline` (the phone's): `resumed` when the phone's coming back aborted it, `hidden`
- *  at its timeout; at a timeout on screen throughout, `unavailable` (`timeout`). */
+/** `keepalive`: the request outlives the page (hidden, left), its body's bytes held of the page's budget till it settles
+ *  (keepalive.ts, the log's leave beside it); one that doesn't fit isn't sent: `offline` (`keepalive`), as the browser's
+ *  own refusal past 64 KB would be, its caller keeping what it carried. A failure with the page hidden since it went is
+ *  `offline` (the phone's): `resumed` when the phone's coming back aborted it, `hidden` at its timeout; at a timeout on
+ *  screen throughout, `unavailable` (`timeout`). */
 async function send<T extends object>(action: string, key: string | null, rid: string, body: Record<string, unknown>, timeoutMs?: number, keepalive?: boolean): Promise<ApiResult<T>> {
+  const text = JSON.stringify({ ...body, ...(key === null ? {} : { key }), action, rid, sid: sessionId() });
+  const bytes = keepalive ? new TextEncoder().encode(text).length : 0;
+  if (bytes > keepaliveLeft()) return { ok: false, error: 'offline', detail: 'keepalive' };
+  const give = keepalive ? keepaliveHold(bytes) : () => {};
   const ctrl = new AbortController();
   const f = { ctrl, hid: pageHidden(), resumed: false };
   watchVisibility();
@@ -109,13 +116,14 @@ async function send<T extends object>(action: string, key: string | null, rid: s
     res = await fetcher(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ ...body, ...(key === null ? {} : { key }), action, rid, sid: sessionId() }),
+      body: text,
       signal: ctrl.signal,
       ...(keepalive ? { keepalive: true } : {})
     });
   } catch {
     clearTimeout(timer);
     flying.delete(f);
+    give();
     return failed();
   }
   try {
@@ -139,6 +147,7 @@ async function send<T extends object>(action: string, key: string | null, rid: s
   } finally {
     flying.delete(f);
     clearTimeout(timer);
+    give();
   }
 }
 

@@ -119,8 +119,8 @@ reopened once if WebKit's storage process dropped it).
 - `bad_request` / `too_large` drop with a message; `unauthorized` → pairing; others back off.
 - `store/view.ts composeModel` shows queued events at once; かいがら is the cached [ledger](#the-ledger) plus unsent rows.
 - Two tabs share the queue: a flush holds the `island.queue` Web Lock; /money flushes only its `fin_*` events.
-- As the page goes, the queue and the log send with `keepalive` within WebKit's 64 KiB in flight
-  (`sync/keepalive.ts`); what doesn't fit waits for the next open.
+- As the page goes, the queue, a calendar's marks, a share's 削除 (every transport `keepalive` post) and the log send
+  within WebKit's 64 KiB in flight (`sync/keepalive.ts`); what doesn't fit waits for the next open.
 
 <a id="live-sync"></a>
 ### When it syncs

@@ -168,6 +168,8 @@ describe('お金 (/money): reads', () => {
     on.online();
     await vi.waitUntil(() => sent().length > 1);
     expect(sent()).toEqual(['f1', 'f1']);
+    // (↻ a tap after that sync is done: its flush over, the read it brought in)
+    await settle();
     h.replies.push({ ok: true, now: '2026-11-29T00:00:02.000Z', results: [{ id: 'f2', ok: true }] }, reply('2026-11-29T00:00:02.000Z', []));
     await m.refresh();
     expect(sent()).toEqual(['f1', 'f1', 'f2']);

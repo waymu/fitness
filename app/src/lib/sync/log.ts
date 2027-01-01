@@ -39,7 +39,7 @@ const PERSIST_MAX = 24_000, PENDING_MAX = 3, FLUSH_ERROR_MS = 5_000, FLUSH_AT = 
 const SEND_TIMEOUT_MS = 20_000;
 const BACKOFF_MIN = 5_000, BACKOFF_MAX = 300_000;
 /** The unacked batches kept (their bodies' characters): what one leave may send, the page's keepalive budget
- *  (keepalive.ts, shared with the write queue's) permitting. */
+ *  (keepalive.ts, shared with the transport's keepalive posts) permitting. */
 const KEEPALIVE_MAX = 60_000;
 /** One error's events a session (the same message and frame; past it only dropped, counted): a handler throwing every
  *  frame says so a few times, not 50. */
@@ -475,7 +475,7 @@ function acked(p: Pending, r: Reply | null): r is Reply {
 /** The page is going: the unacked batches, oldest first, all at once while their bodies fit KEEPALIVE_MAX and the page's keepalive budget (one at a
  *  time, an update reload's several sessions left batches that never went: log.drop pending). True when all went. */
 async function sendAll(key: string): Promise<boolean> {
-  // (the page's keepalive budget as it is now, in bytes: the write queue's leave may hold some; a body's UTF-8)
+  // (the page's keepalive budget as it is now, in bytes: the transport's keepalive posts may hold some; a body's UTF-8)
   const most = Math.min(KEEPALIVE_MAX, keepaliveLeft()), utf8 = new TextEncoder();
   let size = 0;
   const go: { p: Pending; body: string; n: number }[] = [];

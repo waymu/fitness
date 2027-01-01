@@ -1,8 +1,10 @@
 // A request across a hide (iOS freezes a hidden page's requests): aborted once the phone is back, the phone's
-// (`offline`), sent again at once when it's safe to; one that timed out hidden is the phone's too.
+// (`offline`), sent again at once when it's safe to; one that timed out hidden is the phone's too. A keepalive post
+// holds its bytes of the page's budget (keepalive.ts) while it's out; one that doesn't fit isn't sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureStorage, type KV } from './storage.ts';
 import { configureTransport, post } from './transport.ts';
+import { keepaliveHold, keepaliveLeft } from './keepalive.ts';
 
 class Mem implements KV {
   m = new Map<string, string>([['island.key', JSON.stringify('ab'.repeat(32))]]);
@@ -76,5 +78,38 @@ describe('transport: a request across a hide', () => {
   it('timed out while hidden: the phone’s (`offline`), not the relay’s `unavailable`', async () => {
     setVisible(false);
     expect(await post('snapshot', {}, { timeoutMs: 10 })).toEqual({ ok: false, error: 'offline', detail: 'hidden' });
+  });
+});
+
+describe('transport: a keepalive post and the page\'s budget', () => {
+  const FULL = 64 * 1024;
+  it('holds its body\'s bytes (UTF-8, as the browser counts) while out, given back as it settles, a failure too', async () => {
+    const sent: string[] = [];
+    let fail = false;
+    configureTransport({ fetch: ((u: unknown, init?: RequestInit) => (sent.push(String(init?.body)), fail ? Promise.reject(new TypeError('Load failed')) : fetchHeld(u as string, init))) as typeof fetch });
+    const r = post('cal_mark', { id: 'c1', m: 'あいう', c: [] }, { keepalive: true });
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    expect(keepaliveLeft()).toBe(FULL - new TextEncoder().encode(sent[0]).length);
+    pending[0].answer();
+    expect((await r).ok).toBe(true);
+    expect(keepaliveLeft()).toBe(FULL);
+    fail = true;
+    expect(await post('share_del', { id: 's1' }, { keepalive: true })).toEqual({ ok: false, error: 'offline' });
+    expect(keepaliveLeft()).toBe(FULL);
+    // (a post without keepalive holds nothing)
+    fail = false;
+    const plain = post('snapshot');
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(keepaliveLeft()).toBe(FULL);
+    pending[1].answer();
+    await plain;
+  });
+
+  it('one that doesn\'t fit what\'s left (the log\'s leave holding some) isn\'t sent: `offline`, its caller keeps it', async () => {
+    const give = keepaliveHold(FULL - 100);
+    expect(await post('cal_mark', { id: 'c1', m: 'a', c: [['2027-01-02', 'o']] }, { keepalive: true })).toEqual({ ok: false, error: 'offline', detail: 'keepalive' });
+    expect(pending).toHaveLength(0);
+    give();
+    expect(keepaliveLeft()).toBe(FULL);
   });
 });

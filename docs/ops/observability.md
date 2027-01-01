@@ -33,8 +33,8 @@ signed `/admin` ops (`logs`, `logstats`, `logpurge`) read the log.
 ## The phone
 `sync/log.ts` (its header: caps, timings): a ring persisted to `island.log`, capped a session and a UTC day (`DAY_MAX`
 900), drops counted (`log.drop`); batches kept till acked; errors flush in 5 s, warnings in 30 s, info at hide (within
-the 64 KiB keepalive budget it shares with the write queue, `sync/keepalive.ts`). Errors carry `sheet`. Off in the
-demo and under automation (unless `?log=on`).
+the 64 KiB keepalive budget it shares with the transport's keepalive posts, `sync/keepalive.ts`). Errors carry
+`sheet`. Off in the demo and under automation (unless `?log=on`).
 
 ## The relay
 - `POST /log`: origin, size and key checked before the object; a capped role is answered by the Worker till midnight
