@@ -60,6 +60,16 @@ capacity dropping it (queued up to ~2 h; a recovered run still reads failure); b
   becomes a hold); no spec can fix it. Failure traces, never on the gate (its speed): the
   artifacts of the nightly hunt (flake-N), a hand e2e-webkit hunt with specs (wk-N), the drawn smoke
   (e2e-render-traces).
+- **WebKit crashing** under a test (its page's web content process, or the browser) is the environment's, not red. Its
+  words prove nothing (a test closing its own page reads the same "Target page, context or browser has been closed"):
+  `scripts/e2e-verdict.ts` wants a crash within the run, the page's `crash` (`e2e/fixtures.ts` notes it) or, where one
+  worker ran (the hunt), a crash report `.github/scripts/mac-runner.sh` copied (by its capture time; written up to ~75 s
+  later, so it waits ≤ 100 s for a recent failure that reads like a crash), or the browser's "Cannot find parent object
+  browser@…". A timeout: only a crash before it fired, and with no close among its errors only its own page's note; an
+  assertion among the errors: never. Counted (**WebKit crashes: N**: reports and pages' notes; the reports in `crash/`);
+  6+ a run (1–3 a night, 12-27..31) is `webkit_crashes` on the issue: memory, or an engine regression. A test crashing in
+  2+ runs is red. No re-run: the hunt's other run is in a fresh browser already (Playwright replaces the worker after a
+  failure), the tier retries.
 - **Tags**: `@render` drawn only; `@smoke` both; `@quarantine` out of the gate (annotation: owner, why; past 7 days the
   nightly hunt's `Ops: quarantine` issue hands it back to its owner, `scripts/quarantine-age.ts`, and closes itself);
   `@logic` never draws; `@chromium` not on WebKit (say why). WebKit's contexts are ephemeral and their IndexedDB

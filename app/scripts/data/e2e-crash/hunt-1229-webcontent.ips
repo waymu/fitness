@@ -1,0 +1,91 @@
+{"app_name": "com.apple.WebKit.WebContent.Development", "timestamp": "2026-12-29 20:29:17.00 +0000", "bug_type": "309", "name": "com.apple.WebKit.WebContent.Development"}
+{
+ "captureTime": "2026-12-29 20:28:39.5323 +0000",
+ "procLaunch": "2026-12-29 20:28:38.0434 +0000",
+ "procName": "com.apple.WebKit.WebContent.Development",
+ "exception": {
+  "codes": "0x0000000000000001, 0x0000000000000000",
+  "rawCodes": [
+   1,
+   0
+  ],
+  "type": "EXC_BAD_INSTRUCTION",
+  "signal": "SIGILL"
+ },
+ "faultingThread": 0,
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 2
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "jsc_llint_commonCallOp__llintOpWithMetadata__llintOpWithReturn__llintOp__commonOp__fn__fn__makeReturn__fn__fn__fn__690_callHelper__dispatch_LowLevelInterpreter64_asm_2738"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "jsc_llint_commonCallOp__llintOpWithMetadata__llintOpWithReturn__llintOp__commonOp__fn__fn__makeReturn__fn__fn__fn__708_callHelper__dispatch_LowLevelInterpreter64_asm_2738"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "llint_call_javascript"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::runPromiseReactionJob(JSC::JSGlobalObject*, JSC::VM&, JSC::InternalMicrotask, unsigned char, JSC::JSValue, JSC::JSValue, JSC::JSValue, JSC::MicrotaskCallCache*)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::MicrotaskQueue::drainWithoutUseCallOnEachMicrotask(JSC::JSGlobalObject*, JSC::VM&, JSC::TopExceptionScope&)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WebCore::MicrotaskQueue::performMicrotaskCheckpoint(JSC::VM&)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WebCore::EventLoop::run(JSC::VM&, std::__1::optional<WTF::ApproximateTime>)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WebCore::WindowEventLoop::didReachTimeToRun()"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WTF::Detail::CallableWrapper<WebCore::Timer::Timer<WebCore::WindowEventLoop, WebCore::WindowEventLoop>(WebCore::WindowEventLoop&, void (WebCore::WindowEventLoop::*)())::'lambda'(), void>::call()"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WebCore::ThreadTimers::sharedTimerFiredInternal()"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "WebCore::timerFired(__CFRunLoopTimer*, void*)"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "__CFRUNLOOP_IS_CALLING_OUT_TO_A_TIMER_CALLBACK_FUNCTION__"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "__CFRunLoopDoTimer"
+    }
+   ]
+  }
+ ],
+ "usedImages": [
+  {
+   "name": "JavaScriptCore"
+  },
+  {
+   "name": "WebCore"
+  },
+  {
+   "name": "?"
+  },
+  {
+   "name": "CoreFoundation"
+  }
+ ]
+}

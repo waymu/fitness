@@ -1,0 +1,92 @@
+{"app_name": "Playwright", "timestamp": "2027-01-01 11:39:18.00 +0900", "bug_type": "309", "name": "Playwright"}
+{
+ "captureTime": "2027-01-01 11:39:13.5179 +0900",
+ "procLaunch": "2027-01-01 11:39:12.9052 +0900",
+ "procName": "Playwright",
+ "exception": {
+  "codes": "0x0000000000000000, 0x0000000000000000",
+  "rawCodes": [
+   0,
+   0
+  ],
+  "type": "EXC_CRASH",
+  "signal": "SIGSEGV"
+ },
+ "faultingThread": 0,
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 0,
+     "symbol": "mach_msg2_trap"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "mach_msg2_internal"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "mach_msg_overwrite"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "mach_msg"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "__CFRunLoopServiceMachPort"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "__CFRunLoopRun"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "_CFRunLoopRunSpecificWithOptions"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "RunCurrentEventLoopInMode"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "ReceiveNextEventCommon"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "_BlockUntilNextEventMatchingListInMode"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "_DPSBlockUntilNextEventMatchingListInMode"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "_DPSNextEvent"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "-[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:]"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "-[NSApplication(NSEventRouting) nextEventMatchingMask:untilDate:inMode:dequeue:]"
+    }
+   ]
+  }
+ ],
+ "usedImages": [
+  {
+   "name": "libsystem_kernel.dylib"
+  },
+  {
+   "name": "CoreFoundation"
+  },
+  {
+   "name": "HIToolbox"
+  },
+  {
+   "name": "AppKit"
+  }
+ ]
+}

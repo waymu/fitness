@@ -1,0 +1,89 @@
+{"app_name": "com.apple.WebKit.WebContent.Development", "timestamp": "2027-01-01 11:39:16.00 +0900", "bug_type": "309", "name": "com.apple.WebKit.WebContent.Development"}
+{
+ "captureTime": "2027-01-01 11:39:08.9531 +0900",
+ "procLaunch": "2027-01-01 11:39:08.6977 +0900",
+ "procName": "com.apple.WebKit.WebContent.Development",
+ "exception": {
+  "codes": "0x0000000000000001, 0x000000010bf2e164",
+  "rawCodes": [
+   1,
+   4495434084
+  ],
+  "type": "EXC_BREAKPOINT",
+  "signal": "SIGKILL"
+ },
+ "faultingThread": 0,
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 1,
+     "symbol": "WTFCrash"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "non-virtual thunk to WebCore::InspectorPageAgent::crash()"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "Inspector::PageBackendDispatcher::crash(long, WTF::RefPtr<WTF::JSONImpl::Object, WTF::RawPtrTraits<WTF::JSONImpl::Object>, WTF::DefaultRefDerefTraits<WTF::JSONImpl::Object>>&&)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "Inspector::PageBackendDispatcher::dispatch(long, WTF::String const&, WTF::Ref<WTF::JSONImpl::Object, WTF::RawPtrTraits<WTF::JSONImpl::Object>, WTF::DefaultRefDerefTraits<WTF::JSONImpl::Object>>&&)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "Inspector::BackendDispatcher::dispatch(WTF::String const&, WTF::Function<Inspector::BackendDispatcher::InterceptionResult (WTF::RefPtr<WTF::JSONImpl::Object, WTF::RawPtrTraits<WTF::JSONImpl::Object>, WTF::DefaultRefDerefTraits<WTF::JSONImpl::Object>> const&)>&&)"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "WebCore::PageInspectorController::dispatchMessageFromFrontend(WTF::String const&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WebKit::PageInspectorTarget::sendMessageToTargetBackend(WTF::String const&) (.cold.1)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WebKit::PageInspectorTarget::sendMessageToTargetBackend(WTF::String const&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WebKit::WebPage::sendMessageToTargetBackend(WTF::String const&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "<deduplicated_symbol>"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "<deduplicated_symbol>"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WebKit::WebPage::didReceiveMessage(IPC::Connection&, IPC::Decoder&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "IPC::MessageReceiverMap::dispatchMessage(IPC::Connection&, IPC::Decoder&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WebKit::AuxiliaryProcess::dispatchMessage(IPC::Connection&, IPC::Decoder&)"
+    }
+   ]
+  }
+ ],
+ "usedImages": [
+  {
+   "name": "WebKit"
+  },
+  {
+   "name": "JavaScriptCore"
+  },
+  {
+   "name": "WebCore"
+  }
+ ]
+}

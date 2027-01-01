@@ -164,10 +164,17 @@ jobs:
           case "$REPEAT$RETRIES" in ''|*[!0-9]*) echo "::error::repeat is not a number"; exit 1;; esac
           if ! grep -q . shards/${{ matrix.shard }}.txt; then echo "nothing in this shard"; exit 0; fi
           npx playwright test --project="$PROJECT" --test-list shards/${{ matrix.shard }}.txt --test-list-invert shards/${{ matrix.shard }}.skip.txt --grep-invert "@render|@quarantine" --max-failures=20 --workers=2 --timeout="$TIMEOUT" --repeat-each="$REPEAT" --retries="$RETRIES" --trace="$TRACE"
+      # (the machine, its memory since boot and the job's WebKit / jetsam crash reports, into the artifact and for the
+      # Report, a late one awaited: .github/scripts/mac-runner.sh; package.json: checked out at the job's start. 3 min:
+      # the Report and the upload must still run in the job's time)
+      - if: always() && runner.os == 'macOS'
+        timeout-minutes: 3
+        run: ../.github/scripts/mac-runner.sh wk package.json playwright-results.json
       - name: Report
         if: always()
         env:
           E2E: ${{ steps.e2e.outcome }}
+          CRASH_REPORTS: wk/crash
         run: |
           mkdir -p wk/traces
           n=0; find test-results -name trace.zip 2>/dev/null | while read -r f; do n=$((n + 1)); cp "$f" "wk/traces/$n-$(basename "$(dirname "$f")" | cut -c1-80).zip"; done
@@ -177,10 +184,8 @@ jobs:
           v=ok
           [ "$E2E" = success ] || VERDICT=1 node scripts/e2e-report.ts playwright-results.json verdict > /dev/null || v=red
           echo "$v" > wk/verdict
-      # (the machine, its memory since boot and the job's WebKit / jetsam crash reports, into the artifact:
-      # .github/scripts/mac-runner.sh; package.json: checked out at the job's start)
-      - if: always() && runner.os == 'macOS'
-        run: ../.github/scripts/mac-runner.sh wk package.json
+          # (the shard's WebKit crashes, reports and pages' notes, for the `file` job's sum)
+          CRASHES=1 node scripts/e2e-report.ts playwright-results.json > wk/crashes
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -267,14 +272,15 @@ jobs:
     env: *e2e-env
     steps: *e2e-steps
 
-  # The run's verdict → the `flake` label's "webkit tier" issue: a red shard (a test failed both tries, not the browser
-  # crashing), one that ran with no verdict (tier_broken) or none GitHub gave a machine that ran its tests (no_machine:
-  # .github/scripts/no-machine.sh, its tests listed in the body: .github/scripts/not-run.sh); all clean closes it. The
-  # job fails on the first two, and on no_machine while the issue holds a red or a tier_broken the unrun shards may still
-  # have (nothing ran that could clear it: app/scripts/flake-why.ts --still-open; the title keeps it: "still open from
-  # before: ..."); a no_machine before, or a no_machine alone, never (GitHub's pool: 12-22 22:00 and 12-23 10:00 went
-  # red on an issue that said only no_machine, every shard that ran green). The Jobs page's strip reads this job, not
-  # the run (a cancelled shard fails the run though a retry ran it: relay/src/jobs.ts VERDICT_JOB).
+  # The run's verdict → the `flake` label's "webkit tier" issue: a red shard (a test failed both tries, not WebKit
+  # crashing under it), one that ran with no verdict (tier_broken) or none GitHub gave a machine that ran its tests
+  # (no_machine: .github/scripts/no-machine.sh, its tests listed in the body: .github/scripts/not-run.sh), WebKit
+  # crashing 6+ times (webkit_crashes, never red); all clean closes it. The job fails on the first two, and on
+  # no_machine while the issue holds a red or a tier_broken the unrun shards may still have (nothing ran that could
+  # clear it: app/scripts/flake-why.ts --still-open; the title keeps it: "still open from before: ..."); a no_machine
+  # before, or a no_machine alone, never (GitHub's pool: 12-22 22:00 and 12-23 10:00 went red on an issue that said only
+  # no_machine, every shard that ran green). The Jobs page's strip reads this job, not the run (a cancelled shard fails
+  # the run though a retry ran it: relay/src/jobs.ts VERDICT_JOB).
   file:
     needs: [due, e2e, unacquired, e2e-again, unacquired-2, e2e-again-2]
     # (a hand hunt of a few specs, or Chromium's, reports in its own summary, never on the issue; a skipped schedule, nothing)
@@ -311,21 +317,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          red=0 none=0 nm=0
+          red=0 none=0 nm=0 crashes=0
           n=${{ inputs.runner == 'linux' && '10' || '5' }}
           unrun=$(.github/scripts/no-machine.sh e2e) || unrun=
           for i in $(seq "$n"); do
+            # (the shard's WebKit crashes: scripts/e2e-report.ts CRASHES)
+            c=$(cat "wk/wk-$i/crashes" 2>/dev/null) || c=
+            case "$c" in ''|*[!0-9]*) ;; *) crashes=$((crashes + c)) ;; esac
             v=$(cat "wk/wk-$i/verdict" 2>/dev/null) || v=
             case "$v" in ok) ;; red) red=$((red + 1)) ;; *) if printf '%s\n' "$unrun" | grep -qx "$i"; then nm=$((nm + 1)); else none=$((none + 1)); fi ;; esac
           done
           # (the title names the tests that failed both tries; a 1-of-2 flake stays in the body)
-          where=$(cat wk/wk-*/summary.md 2>/dev/null | grep -E '^- .e2e/' | awk 'match($0, /failed [0-9]+ of [0-9]+\./) { split(substr($0, RSTART, RLENGTH), a, " "); if (a[2] + 0 == a[4] + 0) print }' | grep -v 'the browser crashed' | sed -E 's/^- .(e2e\/[^ ]+). .*/\1/' | awk '!s[$0]++') || where=
+          where=$(cat wk/wk-*/summary.md 2>/dev/null | grep -E '^- .e2e/' | awk 'match($0, /failed [0-9]+ of [0-9]+[ .]/) { split(substr($0, RSTART, RLENGTH), a, " "); if (a[2] + 0 == a[4] + 0) print }' | grep -v 'environment, not the test)' | sed -E 's/^- .(e2e\/[^ ]+). .*/\1/' | awk '!s[$0]++') || where=
           why=
           [ "$red" = 0 ] || why=$(printf '%s\n' "$where" | node app/scripts/flake-why.ts)
+          # (WebKit crashing is never a test's failure, but 6 or more crashes a run (12-29..12-31: 2 at most) is
+          # memory or an engine regression: said, the job green; the reports in the shards' crash/)
+          [ "$crashes" -lt 6 ] || why="${why:+$why; }webkit_crashes: $crashes crashes (memory, or an engine regression)"
           [ "$none" = 0 ] || why="${why:+$why; }tier_broken: $none of $n shards gave no verdict"
           [ "$nm" = 0 ] || why="${why:+$why; }no_machine: $nm of $n shards (GitHub's macOS pool)"
           # (no_machine settles nothing: the old reasons the unrun shards may hold stand, in the title, and keep the job
-          # red; the rest of the verdict is the shards that ran)
+          # red; the rest of the verdict is the shards that ran. An old webkit_crashes, that run's count, isn't carried)
           again='' notrun=''
           if [ "$nm" != 0 ]; then
             # shellcheck disable=SC2086
@@ -333,7 +345,7 @@ jobs:
           fi
           if [ "$nm" != 0 ] && [ "$red" = 0 ] && [ "$none" = 0 ]; then
             open=$(gh issue list --label flake --state open --json title --jq '.[].title | select(startswith("Ops: webkit tier: "))' 2>/dev/null | head -1) || open=''
-            prev=$(printf '%s\n' "$open" | sed -E 's/^Ops: webkit tier: //; s/^.*; still open from before: //; s/(^|; )no_machine: [^;]*//; s/^; //')
+            prev=$(printf '%s\n' "$open" | sed -E 's/^Ops: webkit tier: //; s/^.*; still open from before: //; s/(^|; )(no_machine|webkit_crashes): [^;]*//g; s/^; //')
             # shellcheck disable=SC2086
             prev=$(printf '%s' "$prev" | UNTESTED=$(.github/scripts/not-run.sh plan files $unrun) CUT=$([ "${#open}" -lt 120 ] || echo 1) node app/scripts/flake-why.ts --still-open) || true
             if [ -n "$prev" ]; then

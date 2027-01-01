@@ -1,0 +1,83 @@
+{"app_name": "com.apple.WebKit.WebContent.Development", "timestamp": "2026-12-31 19:40:48.00 +0000", "bug_type": "309", "name": "com.apple.WebKit.WebContent.Development"}
+{
+ "captureTime": "2026-12-31 19:40:31.4779 +0000",
+ "procLaunch": "2026-12-31 19:40:30.2351 +0000",
+ "procName": "com.apple.WebKit.WebContent.Development",
+ "exception": {
+  "codes": "0x0000000000000001, 0x000000010f97f6f4",
+  "rawCodes": [
+   1,
+   4556584692
+  ],
+  "type": "EXC_BREAKPOINT",
+  "signal": "SIGKILL"
+ },
+ "faultingThread": 0,
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 0,
+     "symbol": "WTFCrashWithInfoImpl(int, char const*, char const*, unsigned long long, unsigned long long, unsigned long long, unsigned long long, unsigned long long, unsigned long long, unsigned long long)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::crashDueToGarbageCollectorClientDanglingReference_CheckRootsAndBarriers(JSC::HeapCell*, unsigned long long, unsigned long long, unsigned long long, unsigned long long, JSC::VM*, JSC::VM*)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::MarkedBlock::analyzeInvalidHandleAndCrash(WTF::AbstractLocker&, JSC::HeapCell*)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::MarkedBlock::resetStaleMarks(unsigned int, JSC::HeapCell*)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::JSString::visitChildren(JSC::JSCell*, JSC::SlotVisitor&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::SlotVisitor::drain(WTF::MonotonicTime)::$_0::operator()(JSC::MarkStackArray&) const"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::SlotVisitor::drain(WTF::MonotonicTime)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::SlotVisitor::drainFromShared(JSC::SlotVisitor::SharedDrainMode, WTF::MonotonicTime)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::Collector::runFixpointPhase(JSC::GCConductor)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::Collector::runCurrentPhase(JSC::GCConductor, JSC::CurrentThreadState*)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "WTF::ScopedLambda<void (JSC::CurrentThreadState&)>::ScopedLambda<JSC::Collector::collectInMutatorThread(JSC::Heap&)::$_0&>(JSC::Collector::collectInMutatorThread(JSC::Heap&)::$_0&)::'lambda'(void*, JSC::CurrentThreadState&)::__invoke(void*, JSC::CurrentThreadState&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::callWithCurrentThreadState(WTF::ScopedLambda<void (JSC::CurrentThreadState&)> const&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::Collector::collectInMutatorThread(JSC::Heap&)"
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "JSC::Heap::collectInMutatorThread()"
+    }
+   ]
+  }
+ ],
+ "usedImages": [
+  {
+   "name": "JavaScriptCore"
+  }
+ ]
+}

@@ -107,9 +107,16 @@ export const test = base.extend<Options & { hermetic: void }>({
   ambient: ['off', { option: true }],
   testMode: [true, { option: true }],
   hermetic: [
-    async ({ context, browser, ownClock, network, ambient, testMode }, use) => {
+    async ({ context, browser, ownClock, network, ambient, testMode }, use, testInfo) => {
       const seen: string[] = [];
+      // a page's web process dying under the test (Playwright's page 'crash'), noted on this run with the time for
+      // scripts/e2e-verdict.ts: the engine's, not the test's, though its words can't say so (WebKit's pending call
+      // fails "Target page, context or browser has been closed", as under a page closed any other way;
+      // docs/ops/testing.md "Flakes")
+      const crashed = (p: Page) => p.on('crash', () => testInfo.annotations.push({ type: 'page-crash', description: new Date().toISOString() }));
       const watch = async (c: BrowserContext) => {
+        c.pages().forEach(crashed);
+        c.on('page', crashed);
         // (before any page script, every load: a fresh context's storage, or one the test changed)
         await c.addInitScript(([d, a, t]) => {
           try {

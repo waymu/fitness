@@ -1,0 +1,284 @@
+{
+ "config": {
+  "version": "1.66.1"
+ },
+ "suites": [
+  {
+   "title": "lab.spec.ts",
+   "file": "lab.spec.ts",
+   "specs": [
+    {
+     "title": "a pending click at the timeout",
+     "file": "lab.spec.ts",
+     "line": 20,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 1,
+         "parallelIndex": 0,
+         "status": "timedOut",
+         "duration": 3009,
+         "startTime": "2027-01-01T02:39:01.642Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": [
+          {
+           "message": "\u001b[31mTest timeout of 3000ms exceeded.\u001b[39m"
+          },
+          {
+           "message": "Error: locator.click: Test timeout of 3000ms exceeded."
+          }
+         ],
+         "error": {
+          "message": "\u001b[31mTest timeout of 3000ms exceeded.\u001b[39m"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "one phone crashes, the other waits till the timeout",
+     "file": "lab.spec.ts",
+     "line": 32,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [
+        {
+         "type": "page-crash",
+         "description": "2027-01-01T02:39:08.953Z"
+        }
+       ],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 3,
+         "parallelIndex": 0,
+         "status": "timedOut",
+         "duration": 4037,
+         "startTime": "2027-01-01T02:39:08.517Z",
+         "retry": 0,
+         "annotations": [
+          {
+           "type": "page-crash",
+           "description": "2027-01-01T02:39:08.953Z"
+          }
+         ],
+         "errors": [
+          {
+           "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+          },
+          {
+           "message": "Error: page.waitForFunction: Test ended.\n\n  36 |   await other.setContent(html);\n  37 |   await crashPage(page);\n> 38 |   await other.waitForFunction(() => false);\n     |               ^\n  39 | });\n  40 |\n  41 | test('the browser process killed', async ({ page, browser }) => {"
+          }
+         ],
+         "error": {
+          "message": "\u001b[31mTest timeout of 4000ms exceeded.\u001b[39m"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "the browser process killed",
+     "file": "lab.spec.ts",
+     "line": 41,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 4,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 496,
+         "startTime": "2027-01-01T02:39:12.885Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": [
+          {
+           "message": "Error: locator.click: Target page, context or browser has been closed"
+          }
+         ],
+         "error": {
+          "message": "Error: locator.click: Target page, context or browser has been closed"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "a plain assertion",
+     "file": "lab.spec.ts",
+     "line": 52,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 5,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 1699,
+         "startTime": "2027-01-01T02:39:13.709Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": [
+          {
+           "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('#b')\nExpected: \u001b[32m\"\u001b[7mnot \u001b[27mb\"\u001b[39m\nReceived: \u001b[31m\"b\"\u001b[39m\nTimeout:  1500ms\n"
+          }
+         ],
+         "error": {
+          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('#b')\nExpected: \u001b[32m\"\u001b[7mnot \u001b[27mb\"\u001b[39m\nReceived: \u001b[31m\"b\"\u001b[39m\nTimeout:  1500ms\n"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "passes",
+     "file": "lab.spec.ts",
+     "line": 57,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "expected",
+       "results": [
+        {
+         "workerIndex": 6,
+         "parallelIndex": 0,
+         "status": "passed",
+         "duration": 611,
+         "startTime": "2027-01-01T02:39:16.204Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "content-process crash under a pending waitForFunction",
+     "file": "lab.spec.ts",
+     "line": 20,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [
+        {
+         "type": "page-crash",
+         "description": "2027-01-01T02:40:41.942Z"
+        }
+       ],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 1,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 494,
+         "startTime": "2027-01-01T02:40:41.350Z",
+         "retry": 0,
+         "annotations": [
+          {
+           "type": "page-crash",
+           "description": "2027-01-01T02:40:41.942Z"
+          }
+         ],
+         "errors": [
+          {
+           "message": "Error: page.waitForFunction: Target page, context or browser has been closed\n\n  20 | test('content-process crash under a pending waitForFunction', async ({ page }) => {\n  21 |   await page.setContent(html);\n> 22 |   const wait = page.waitForFunction(() => false, undefined, { polling: 50 });\n     |                     ^\n  23 |   await page.waitForTimeout(300);\n  24 |   await crashPage(page);\n  25 |   await wait;"
+          }
+         ],
+         "error": {
+          "message": "Error: page.waitForFunction: Target page, context or browser has been closed\n\n  20 | test('content-process crash under a pending waitForFunction', async ({ page }) => {\n  21 |   await page.setContent(html);\n> 22 |   const wait = page.waitForFunction(() => false, undefined, { polling: 50 });\n     |                     ^\n  23 |   await page.waitForTimeout(300);\n  24 |   await crashPage(page);\n  25 |   await wait;"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "timeout: a second phone (browser.newContext) waits",
+     "file": "lab.spec.ts",
+     "line": 25,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 3,
+         "parallelIndex": 0,
+         "status": "timedOut",
+         "duration": 3017,
+         "startTime": "2027-01-01T02:47:42.588Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": [
+          {
+           "message": "\u001b[31mTest timeout of 3000ms exceeded.\u001b[39m"
+          },
+          {
+           "message": "Error: locator.click: Test ended."
+          }
+         ],
+         "error": {
+          "message": "\u001b[31mTest timeout of 3000ms exceeded.\u001b[39m"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "the test closes its own page under a wait",
+     "file": "lab.spec.ts",
+     "line": 19,
+     "tests": [
+      {
+       "projectName": "webkit",
+       "annotations": [],
+       "status": "unexpected",
+       "results": [
+        {
+         "workerIndex": 2,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 688,
+         "startTime": "2027-01-01T02:49:02.353Z",
+         "retry": 0,
+         "annotations": [],
+         "errors": [
+          {
+           "message": "Error: page.waitForFunction: Target page, context or browser has been closed\n\n  20 |   await page.setContent(html);\n  21 |   setTimeout(() => void page.close(), 500);\n> 22 |   await page.waitForFunction(() => false);\n     |              ^\n  23 | });\n  24 |"
+          }
+         ],
+         "error": {
+          "message": "Error: page.waitForFunction: Target page, context or browser has been closed\n\n  20 |   await page.setContent(html);\n  21 |   setTimeout(() => void page.close(), 500);\n> 22 |   await page.waitForFunction(() => false);\n     |              ^\n  23 | });\n  24 |"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "errors": []
+}

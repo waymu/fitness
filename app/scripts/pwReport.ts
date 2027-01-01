@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 
 type Annotation = { type: string; description?: string };
-type PwResult = { status: string; duration?: number; error?: { message?: string }; annotations?: Annotation[] };
+type PwResult = { status: string; parallelIndex?: number; startTime?: string; duration?: number; error?: { message?: string }; errors?: { message?: string }[]; annotations?: Annotation[] };
 type Spec = { title: string; file: string; line: number; tests: { projectName: string; results?: PwResult[]; annotations?: Annotation[] }[] };
 type Suite = { title: string; specs?: Spec[]; suites?: Suite[] };
 export type PwReport = { suites?: Suite[]; errors?: { message?: string; location?: { file: string; line: number } }[]; stats?: { duration?: number } };
