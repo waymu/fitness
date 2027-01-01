@@ -32,8 +32,8 @@ export async function friendPost(url: string, body: unknown, keepalive = false):
 /** A read's calendar (a `calendar` link's), null when it isn't one. */
 export const calOf = (r: ShareRead): CalData | null => (r.ok && r.kind === 'calendar' ? calDataOf(r.data.cal) : null);
 
-export async function shareRead(token: string, url = relayUrl(SHARE_READ_PATH)): Promise<ShareRead> {
-  const r = await friendPost(url, { t: token });
+export async function shareRead(token: string): Promise<ShareRead> {
+  const r = await friendPost(relayUrl(SHARE_READ_PATH), { t: token });
   if (!('body' in r)) return r;
   // (an answer that isn't ours: an error page on the way, a relay down) the page offers もう一度, as offline
   return readReplyOf(r.body) ?? { ok: false, error: 'offline' };

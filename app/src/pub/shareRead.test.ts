@@ -2,15 +2,17 @@
 // with no credentials; the relay's replies read through contract/share.ts; a 429 is busy; a network failure, a timeout
 // or an answer not ours is offline (the page's もう一度).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { configureTransport, relayUrl } from '#lib/sync/transport.ts';
 import { shareRead } from './shareRead.ts';
 
 const T = 'abcdefghijklmnopqrstuv';
 const URL = 'https://relay.test/share';
-/** shareRead with `f` the page's fetch. */
-const read = (f: typeof fetch, url = URL) => (vi.stubGlobal('fetch', f), shareRead(T, url));
+/** shareRead with `f` the page's fetch, `api` the build's record URL (its /share beside it; '' none). */
+const read = (f: typeof fetch, api = 'https://relay.test/api') => (vi.stubGlobal('fetch', f), configureTransport({ url: api }), shareRead(T));
+const was = relayUrl('/api');
 const answer = (body: unknown, status = 200) => vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => new Response(JSON.stringify(body), { status }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => (vi.unstubAllGlobals(), configureTransport({ url: was })));
 
 describe('shareRead', () => {
   it('posts the token as text/plain, no key, no credentials', async () => {

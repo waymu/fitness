@@ -32,8 +32,8 @@ export function linkIO(token: string, ongone: (r?: ShareRead) => void): CalIO {
  *  page hides: sync's). Never throws: the reply as the board reads it (contract/calendar.ts calMarkReplyOf), `offline`
  *  when nothing answered, `busy` for an answer that isn't ours (a 429 whatever its body, a 403, a 500, an error page on
  *  the way): the cells kept and retried once, never looping as offline. */
-export async function markWrite(token: string, m: string, cells: CalCell[], keepalive = false, url = relayUrl(CAL_MARK_PATH)): Promise<CalIOResult> {
-  const r = await friendPost(url, { t: token, m, c: cells }, keepalive);
+export async function markWrite(token: string, m: string, cells: CalCell[], keepalive = false): Promise<CalIOResult> {
+  const r = await friendPost(relayUrl(CAL_MARK_PATH), { t: token, m, c: cells }, keepalive);
   if (!('body' in r)) return r;
   const x = calMarkReplyOf(r.body);
   if (!x) return { ok: false, error: 'busy' };

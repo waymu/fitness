@@ -12,11 +12,12 @@ const T = 'abcdefghijklmnopqrstuv';
 const URL = 'https://relay.test/share/mark';
 const C: CalCell[] = [['2027-01-02', 'o'], ['2027-01-03', '']];
 const answer = (body: unknown, status = 200) => vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => new Response(JSON.stringify(body), { status }));
-/** markWrite with `f` the page's fetch. */
-const mark = (f: typeof fetch, keepalive = false, url = URL) => (vi.stubGlobal('fetch', f), markWrite(T, 'aaaaaaaa', C, keepalive, url));
+/** markWrite with `f` the page's fetch, `api` the build's record URL (its /share/mark beside it; '' none). */
+const mark = (f: typeof fetch, keepalive = false, api = 'https://relay.test/api') => (vi.stubGlobal('fetch', f), configureTransport({ url: api }), markWrite(T, 'aaaaaaaa', C, keepalive));
 const DATA = { id: '0123456789abcdef', title: '新年会', months: ['2027-01'], members: [{ id: 'aaaaaaaa', name: 'さくら' }], marks: { aaaaaaaa: { '2027-01': '-o' } }, upd: 'u' };
 
-afterEach(() => vi.unstubAllGlobals());
+const was = relayUrl('/api');
+afterEach(() => (vi.unstubAllGlobals(), configureTransport({ url: was })));
 
 describe('markWrite', () => {
   it('posts {t, m, c} as text/plain, no credentials, no referrer; the calendar back', async () => {
@@ -60,9 +61,6 @@ describe('linkIO', () => {
     const gone: unknown[] = [];
     return { gone, io: linkIO(T, (r) => void gone.push(r ?? 'read again')) };
   }
-  const was = relayUrl('/api');
-  afterEach(() => configureTransport({ url: was }));
-
   it('a read: the calendar; gone handed with its reply; a read not a calendar as off', async () => {
     let x = io({ ok: true, kind: 'calendar', ref: DATA.id, exp: 'e', data: { cal: DATA } });
     expect(await x.io.read()).toMatchObject({ ok: true, data: { id: DATA.id, title: '新年会' } });
