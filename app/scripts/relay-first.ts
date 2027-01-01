@@ -8,8 +8,10 @@
 import { execFileSync } from 'node:child_process';
 import { env, ghCompare, type Order } from './ci.ts';
 
-/** What the relay's Worker bundles of the repo (relay/src's imports), as git pathspecs from the repo's root. */
-export const RELAY_PATHS = ['relay/src', 'relay/wrangler.toml', 'app/src/lib/contract', 'app/src/lib/random.ts', 'app/src/lib/types.ts', 'app/src/lib/its/contract.ts', 'its/worker/src', ':(exclude)*.test.ts'];
+/** What the relay's Worker bundles of the repo (relay/src's imports, and its dependencies: package.json and the lock,
+ *  so a runtime bump deploys; Dependabot's age-encryption 0.4.0 of 12-31 sat undeployed), as git pathspecs from the
+ *  repo's root. */
+export const RELAY_PATHS = ['relay/src', 'relay/wrangler.toml', 'relay/package.json', 'relay/package-lock.json', 'app/src/lib/contract', 'app/src/lib/random.ts', 'app/src/lib/types.ts', 'app/src/lib/its/contract.ts', 'its/worker/src', ':(exclude)*.test.ts'];
 const WAIT_MS = 15 * 60_000, EVERY_MS = 30_000;
 
 export type Facts = {
