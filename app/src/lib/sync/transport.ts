@@ -5,7 +5,7 @@ import type { Who } from '#lib/types.ts';
 import type { WhoamiReply } from '#lib/contract/api.ts';
 import { getKey } from './storage.ts';
 import { LIVE_URL } from './liveUrl.ts';
-import { logId, sessionId } from './logLite.ts';
+import { count, logId, sessionId } from './logLite.ts';
 import { keepaliveHold, keepaliveLeft } from './keepalive.ts';
 
 export type ApiError = 'offline' | 'unauthorized' | 'forbidden' | 'busy' | 'unavailable' | 'bad_request' | 'too_large';
@@ -83,6 +83,9 @@ export async function post<T extends object = object>(action: string, body: Reco
   for (let n = 0; ; n++) {
     const rid = logId(), t0 = performance.now();
     const r = await send<T>(action, key, rid, body, opts.timeoutMs, opts.keepalive);
+    // (a keepalive past the page's budget never went out: a counter, not an api.* event, which would read as no signal
+    // with another request's phases; `offline` is only ever the phone's own, never a reply's)
+    if (r.ok === false && r.error === 'offline' && r.detail === 'keepalive') return (count('swallow:keepalive.full'), r);
     const ms = Math.round(performance.now() - t0);
     if (r.ok) lastOk = Date.now();
     // its api.* event, with the request's phases (apiLog.ts: off the first load, the entry read a moment later)
@@ -93,7 +96,7 @@ export async function post<T extends object = object>(action: string, body: Reco
 
 /** `keepalive`: the request outlives the page (hidden, left), its body's bytes held of the page's budget till it settles
  *  (keepalive.ts, the log's leave beside it); one that doesn't fit isn't sent: `offline` (`keepalive`), as the browser's
- *  own refusal past 64 KB would be, its caller keeping what it carried. A failure with the page hidden since it went is
+ *  own refusal past 64 KB would be, its caller keeping what it carried (post counts it: `swallow:keepalive.full`). A failure with the page hidden since it went is
  *  `offline` (the phone's): `resumed` when the phone's coming back aborted it, `hidden` at its timeout; at a timeout on
  *  screen throughout, `unavailable` (`timeout`). */
 async function send<T extends object>(action: string, key: string | null, rid: string, body: Record<string, unknown>, timeoutMs?: number, keepalive?: boolean): Promise<ApiResult<T>> {

@@ -1,10 +1,17 @@
 // A request across a hide (iOS freezes a hidden page's requests): aborted once the phone is back, the phone's
 // (`offline`), sent again at once when it's safe to; one that timed out hidden is the phone's too. A keepalive post
-// holds its bytes of the page's budget (keepalive.ts) while it's out; one that doesn't fit isn't sent.
+// holds its bytes of the page's budget (keepalive.ts) while it's out; one that doesn't fit isn't sent, counted
+// (`swallow:keepalive.full`), no api.* event.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureStorage, type KV } from './storage.ts';
 import { configureTransport, post } from './transport.ts';
 import { keepaliveHold, keepaliveLeft } from './keepalive.ts';
+import { cleanAnyData } from '#lib/contract/logRelay.ts';
+
+/** The log's counters and api.* events as the transport hands them over. */
+const seen = vi.hoisted(() => ({ counts: [] as string[], api: [] as string[] }));
+vi.mock('./logLite.ts', async (orig) => ({ ...(await orig<typeof import('./logLite.ts')>()), count: (k: string) => void seen.counts.push(k) }));
+vi.mock('./apiLog.ts', () => ({ logApi: (_u: string, _t0: number, action: string, _ms: number, r: { ok: boolean; error?: string }) => void seen.api.push(`${action}:${r.ok ? 'ok' : r.error}`) }));
 
 class Mem implements KV {
   m = new Map<string, string>([['island.key', JSON.stringify('ab'.repeat(32))]]);
@@ -105,12 +112,23 @@ describe('transport: a keepalive post and the page\'s budget', () => {
     await plain;
   });
 
-  it('one that doesn\'t fit what\'s left (the log\'s leave holding some) isn\'t sent: `offline`, its caller keeps it', async () => {
+  it('one that doesn\'t fit what\'s left (the log\'s leave holding some) isn\'t sent: `offline`, its caller keeps it; counted, no api.* (it would read as no signal)', async () => {
+    seen.counts = [];
+    seen.api = [];
     const give = keepaliveHold(FULL - 100);
     expect(await post('cal_mark', { id: 'c1', m: 'a', c: [['2027-01-02', 'o']] }, { keepalive: true })).toEqual({ ok: false, error: 'offline', detail: 'keepalive' });
     expect(pending).toHaveLength(0);
     give();
     expect(keepaliveLeft()).toBe(FULL);
+    // (a request that went out has its api.* event; the refused one none)
+    const r = post('snapshot');
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    pending[0].answer();
+    await r;
+    await vi.waitFor(() => expect(seen.api).toEqual(['snapshot:ok']));
+    expect(seen.counts).toEqual(['swallow:keepalive.full']);
+    // (a counter the relay's log already takes: no deploy for it)
+    expect(cleanAnyData('use', { 'swallow:keepalive.full': 1 })).toEqual({ 'swallow:keepalive.full': 1 });
   });
 
   it('never throws: a body that can\'t be written (a BigInt) is `offline`, nothing sent, nothing held', async () => {
