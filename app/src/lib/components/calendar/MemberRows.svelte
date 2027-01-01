@@ -1,7 +1,8 @@
 <script lang="ts">
   // 編集's members: a row a member (its name's field and ✕, 44px), ＋ メンバーを追加, and a small まとめて追加 box (the
   // paste box: 追加 takes its sound names, the flagged ones stay in it). A member keeps its id through a rename, so its
-  // marks stay with it (the note says so). A twin, a name past 16 characters or an empty one in coral (they block 保存).
+  // marks stay with it (the note says so). A twin, a name past 16 characters or an empty one in coral (the kit's invalid
+  // field, aria-invalid; they block 保存).
   import { tick } from 'svelte';
   import { CAL_MEMBERS_MAX } from '#lib/contract/calendar.ts';
   import { t } from '#lib/i18n/index.ts';
@@ -35,7 +36,7 @@
   <p class="note"><Phrases text={t('cal.renameNote')} /></p>
   <ul class="list" data-cal-members={rows.length}>
     {#each rows as r, i (r.k)}
-      <li class="row" class:bad={!!problems[i]} data-cal-member={r.k} data-cal-member-id={r.id}>
+      <li class="row" data-cal-member={r.k} data-cal-member-id={r.id}>
         <input class="input" type="text" enterkeyhint="next" autocomplete="off" aria-label={t('cal.memberName', { n: i + 1 })} aria-invalid={!!problems[i]} bind:value={r.name} data-sfx="none" />
         <button type="button" class="icon-btn" aria-label={t('cal.removeMember', { name: r.name || t('cal.memberName', { n: i + 1 }) })} data-cal-member-del data-sfx="tick" onclick={() => remove(r.k)}><Icon name="close" size={20} /></button>
         {#if problems[i]}<small class="pb" data-cal-member-pb={problems[i]}>{t(`cal.pb.${problems[i]}`)}</small>{/if}
@@ -58,7 +59,6 @@
   .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .row { display: grid; grid-template-columns: 1fr var(--hit); align-items: center; gap: 4px; }
   .row .input { min-height: var(--hit); }
-  .row.bad .input { box-shadow: inset 0 0 0 2px var(--c-coral-text); }
   .pb { grid-column: 1 / -1; font: 700 var(--fs-s)/1.2 var(--font-ui); color: var(--coral-text); }
   .btn { margin: 0; justify-self: start; }
   .bulk { display: grid; gap: 8px; }
