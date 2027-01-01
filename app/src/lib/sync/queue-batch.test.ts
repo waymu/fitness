@@ -516,6 +516,38 @@ describe('a batch sent twice (the hide\'s keepalive beside the flush under way: 
   });
 });
 
+describe('a flush asked for while one is under way (its run done, its lock not yet let go): one more once it settles', () => {
+  it('what came after its last look goes then (a sync tap\'s unpark, a new write), every asker sharing that one; never a third', async () => {
+    // (Web Locks as the browser has them: the request settles only after the lock is let go, a gap after the run)
+    const real = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')!;
+    let letGo!: () => void;
+    const gone = new Promise<void>((r) => (letGo = r));
+    Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, value: { request: async (_n: string, f: () => Promise<unknown>) => { const r = await f(); await gone; return r; } } });
+    try {
+      const e1 = enqueue('pref', { key: 'moveGoal', value: 450 }, T);
+      const a = flush(() => T);
+      await vi.waitFor(() => expect(queued()).toEqual([])); // (e1 acked: the run has looked for more and ended)
+      const e2 = enqueue('pref', { key: 'stepsGoal', value: 9000 }, T);
+      const b = flush(() => T), c = flush(() => T);
+      expect(c).toBe(b);
+      letGo();
+      expect((await a).acked.map((e) => e.id)).toEqual([e1.id]);
+      expect((await b).acked.map((e) => e.id)).toEqual([e2.id]);
+      expect(bodies.map((x) => x.body.events.map((e: { id: string }) => e.id))).toEqual([[e1.id], [e2.id]]);
+      expect(queued()).toEqual([]);
+    } finally {
+      Object.defineProperty(globalThis.navigator, 'locks', real);
+    }
+  });
+  it('after one that failed (no signal), the one more sends nothing: the back-off stands, one try counted', async () => {
+    let n = 0;
+    configureTransport({ url: RECORD, fetch: (async () => (n++, Promise.reject(new TypeError('Load failed')))) as typeof fetch });
+    enqueue('pref', { key: 'moveGoal', value: 450 }, T);
+    const [a, b] = await Promise.all([flush(() => T), flush(() => T)]);
+    expect([a.error, b.sent, b.error, n, queued()[0].tries]).toEqual(['offline', 0, undefined, 1, 1]);
+  });
+});
+
 
 describe('お金\'s edit carries the data it was made over (review LM-04)', () => {
   it('an entry\'s edit sends the entry it was made over beside its data (enqueue and enqueueAll); a new entry none, no key', async () => {

@@ -290,6 +290,8 @@ type EventResult = { id: string | null; ok: true; duplicate?: true; at?: string 
 export type FlushOnly = (ev: QueuedEvent) => boolean;
 /** The flush under way in this tab, by what it sends (`only`; undefined: everything). */
 const flushing = new Map<FlushOnly | undefined, Promise<FlushResult>>();
+/** The one flush asked for while one was under way, by `only`: it runs once that one settles, for every caller meanwhile. */
+const trailing = new Map<FlushOnly | undefined, Promise<FlushResult>>();
 /** The Web Locks name every tab's flush holds (two tabs never send the one queue side by side). */
 const LOCK = 'island.queue';
 /** `f` under the queue's lock, or as it is where the browser has none. */
@@ -364,10 +366,19 @@ function due(q: readonly QueuedEvent[], now: number, skip: (ev: QueuedEvent) => 
 export function flush(now: () => number = Date.now, opts: { keepalive?: boolean; paced?: boolean; only?: FlushOnly } = {}): Promise<FlushResult> {
   // The page being hidden (keepalive) doesn't wait for a flush under way, nor for the lock: that request may not outlive
   // the page, so the keepalive sends what is due now, that flush's batch again too (in order; the record acks a repeat
-  // as a duplicate). The one under way stays `flushing`.
+  // as a duplicate). The one under way stays `flushing`. Any other asked for meanwhile is one more once it settles: what
+  // came or was unparked (a sync tap) after its last look goes then, not at the next trigger (never more than one).
   const { only } = opts;
   const under = flushing.get(only);
-  if (under && !opts.keepalive) return under;
+  if (under && !opts.keepalive) {
+    let next = trailing.get(only);
+    if (!next) {
+      const go = () => (trailing.delete(only), flush(now, opts));
+      next = under.then(go, go);
+      trailing.set(only, next);
+    }
+    return next;
+  }
   /** A batch's most: a keepalive's what the page's budget has left (the log's leave, a calendar's marks may hold
    *  some), else BATCH_CHARS. */
   const room = () => (opts.keepalive ? keepaliveLeft() - KEEPALIVE_ENVELOPE : BATCH_CHARS);

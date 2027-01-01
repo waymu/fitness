@@ -240,10 +240,10 @@ describe('write queue', () => {
     await flush(() => t + 2);
     expect(calls.map((c) => c.id)).toEqual([later.id]);
   });
-  it('a second flush while one is running shares it', async () => {
+  it('a second flush while one is running goes once it settles: nothing left for it, so no request of its own', async () => {
     enqueue('harvest', { week: '2026-10-26' });
     const [x, y] = await Promise.all([flush(), flush()]);
-    expect(x).toBe(y);
+    expect([x.sent, y.sent]).toEqual([1, 0]);
     expect(calls).toHaveLength(1);
   });
   it('`only`: /money sends its own fin_* events, the island’s left queued for the island’s page (its acks are its own)', async () => {
