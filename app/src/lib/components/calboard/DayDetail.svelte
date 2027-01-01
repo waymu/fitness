@@ -1,8 +1,8 @@
 <script lang="ts">
   // A day's detail (docs/calendar.md "The board"): a paper sheet titled 1月11日（月）成人の日 (✕ only: no ‹ in its bar),
   // ‹ 前の日 · 次の日 › (every chosen day in turn), with a name 自分： ○ △ ✕ 消す for my mark that day, then everyone's
-  // name under ○ / △ / ✕ / 未入力 with each count, as chips, none folded (30 fit one scroll); mine bold and outlined.
-  // The marks drawn (Mark).
+  // name under ○ / △ / ✕ / 未入力 with each count, as the kit's tags (NameChips), none folded (30 fit one scroll); mine
+  // outlined. The marks drawn (Mark).
   import { markOf, type CalData, type CalMark } from '#lib/contract/calendar.ts';
   import { t } from '#lib/i18n/index.ts';
   import Icon from '#lib/components/ui/Icon.svelte';
