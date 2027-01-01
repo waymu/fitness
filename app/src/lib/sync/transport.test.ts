@@ -112,4 +112,9 @@ describe('transport: a keepalive post and the page\'s budget', () => {
     give();
     expect(keepaliveLeft()).toBe(FULL);
   });
+
+  it('never throws: a body that can\'t be written (a BigInt) is `offline`, nothing sent, nothing held', async () => {
+    for (const keepalive of [true, false]) expect(await post('cal_mark', { n: 1n }, { keepalive })).toEqual({ ok: false, error: 'offline' });
+    expect([pending.length, keepaliveLeft()]).toEqual([0, FULL]);
+  });
 });

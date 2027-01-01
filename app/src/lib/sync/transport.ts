@@ -97,10 +97,6 @@ export async function post<T extends object = object>(action: string, body: Reco
  *  `offline` (the phone's): `resumed` when the phone's coming back aborted it, `hidden` at its timeout; at a timeout on
  *  screen throughout, `unavailable` (`timeout`). */
 async function send<T extends object>(action: string, key: string | null, rid: string, body: Record<string, unknown>, timeoutMs?: number, keepalive?: boolean): Promise<ApiResult<T>> {
-  const text = JSON.stringify({ ...body, ...(key === null ? {} : { key }), action, rid, sid: sessionId() });
-  const bytes = keepalive ? new TextEncoder().encode(text).length : 0;
-  if (bytes > keepaliveLeft()) return { ok: false, error: 'offline', detail: 'keepalive' };
-  const give = keepalive ? keepaliveHold(bytes) : () => {};
   const ctrl = new AbortController();
   const f = { ctrl, hid: pageHidden(), resumed: false };
   watchVisibility();
@@ -111,20 +107,25 @@ async function send<T extends object>(action: string, key: string | null, rid: s
     if (!ctrl.signal.aborted) return { ok: false, error: 'offline' };
     return f.hid || pageHidden() ? { ok: false, error: 'offline', detail: 'hidden' } : { ok: false, error: 'unavailable', detail: 'timeout' };
   };
-  let res: Response;
+  /** A keepalive's bytes of the page's budget, given back (once) as it settles. */
+  let give = (): void => {};
+  let res: Response | null = null, full = false;
   try {
-    res = await fetcher(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: text,
-      signal: ctrl.signal,
-      ...(keepalive ? { keepalive: true } : {})
-    });
+    const text = JSON.stringify({ ...body, ...(key === null ? {} : { key }), action, rid, sid: sessionId() });
+    if (keepalive) {
+      const bytes = new TextEncoder().encode(text).length;
+      full = bytes > keepaliveLeft();
+      if (!full) give = keepaliveHold(bytes);
+    }
+    if (!full) res = await fetcher(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: text, signal: ctrl.signal, ...(keepalive ? { keepalive: true } : {}) });
   } catch {
+    // (a body that can't be written, a fetch that threw: failed() says which)
+  }
+  if (!res) {
     clearTimeout(timer);
     flying.delete(f);
     give();
-    return failed();
+    return full ? { ok: false, error: 'offline', detail: 'keepalive' } : failed();
   }
   try {
     // (a 413, the edge's body cap: the queue halves the batch, one alone set aside; never backed off for hours as
